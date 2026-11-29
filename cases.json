@@ -791,6 +791,19 @@
       "reason": "DOCUMENT_INDEPENDENT_PQ_KEY",
       "vector": "vectors/pqc-parameter-sets.json",
       "scope": "A mathematically valid ML-DSA-44 detached document signature fails the independent PQ document-key relation."
+    },
+    {
+      "id": "pqc-ml-dsa-65-intermediate-path",
+      "overall": "VALID",
+      "vector": "vectors/pqc-intermediate-parameter-set.json",
+      "scope": "An ML-DSA-65 root, intermediate CA and issuer certificate complete the selected v3 path with ML-DSA-65 issuerAuth, holder proof, status token and an independent document key."
+    },
+    {
+      "id": "pqc-reject-ml-dsa-87-intermediate",
+      "overall": "INVALID",
+      "reason": "MDOC_PQC_TRUST_PATH",
+      "vector": "vectors/pqc-intermediate-parameter-set.json",
+      "scope": "An ML-DSA-87 intermediate CA between an ML-DSA-65 root and issuer certificate fails the selected ML-DSA-65 certificate path."
     }
   ]
 }

@@ -22,7 +22,7 @@ Standalone document-signature preparation and verification accept a caller-suppl
 
 [PQ holder/CA key-role vectors](vectors/pqc-holder-ca-key-role.json) retain mathematically valid device and document signatures while rejecting a holder key reused from the selected root or intermediate CA path.
 
-[PQ parameter-set vectors](vectors/pqc-parameter-sets.json) pin the complete selected chain: an ML-DSA-65 root, issuer certificate, issuerAuth, holder key, holder proof and status token with an independent ML-DSA-65 document key. Each rejected case carries mathematically valid signatures and replaces one link with ML-DSA-87 or ML-DSA-44: the holder key, the issuer certificate, the root or the document key.
+[PQ parameter-set vectors](vectors/pqc-parameter-sets.json) pin the complete selected chain: an ML-DSA-65 root, issuer certificate, issuerAuth, holder key, holder proof and status token with an independent ML-DSA-65 document key. Each rejected case carries mathematically valid signatures and replaces one link with ML-DSA-87 or ML-DSA-44: the holder key, the issuer certificate, the root or the document key. [PQ intermediate parameter-set vectors](vectors/pqc-intermediate-parameter-set.json) carry the same chain through an intermediate CA and reject an ML-DSA-87 intermediate.
 
 [CBOR map-key encoder vectors](vectors/cbor-encode-map-keys.json) retain the bytes formerly emitted for duplicate integer labels and an unselected byte-string label, alongside valid distinct labels. The encoder now refuses inputs that its selected decoder would reject for those key violations.
 
