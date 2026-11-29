@@ -26,15 +26,31 @@
     },
     {
       "id": "multipazMdoc",
-      "url": "https://raw.githubusercontent.com/openwallet-foundation/multipaz/0.100.0/multipaz/src/commonMain/kotlin/org/multipaz/mdoc/util/MdocUtil.kt",
-      "sha256": "e0be3d9ce76041da8f4a4c05794efa0c520e9efca03b7b4cd3ba84374fef8604",
-      "bytes": 31158
+      "url": "https://raw.githubusercontent.com/openwallet-foundation/multipaz/0.102.0/multipaz/src/commonMain/kotlin/org/multipaz/mdoc/util/MdocUtil.kt",
+      "sha256": "5d192153201a830d23c33884f82360141eab1c5edf9c2d2fb1b4ff3525665908",
+      "bytes": 31213,
+      "retrievedAt": "2026-11-29"
     },
     {
       "id": "multipazAnnexC",
-      "url": "https://raw.githubusercontent.com/openwallet-foundation/multipaz/0.100.0/multipaz/src/commonMain/kotlin/org/multipaz/verification/VerificationUtil.kt",
-      "sha256": "e30be01f2fd41cea4dc8e3a2b4ebccb7be51ac876adeab042711258a9e0635c6",
-      "bytes": 64259
+      "url": "https://raw.githubusercontent.com/openwallet-foundation/multipaz/0.102.0/multipaz/src/commonMain/kotlin/org/multipaz/verification/VerificationUtil.kt",
+      "sha256": "b03d44b34f3f3b6bb24b7f3d89f9469544d4a9aa1d8b8847cd5f2e6dc3a6fe09",
+      "bytes": 70956,
+      "retrievedAt": "2026-11-29"
+    },
+    {
+      "id": "multipazAlgorithm",
+      "url": "https://raw.githubusercontent.com/openwallet-foundation/multipaz/0.102.0/multipaz/src/commonMain/kotlin/org/multipaz/crypto/Algorithm.kt",
+      "sha256": "123418bee9eb6eeda31dae307e08d1092454d2965d3483669276dc5417fb042b",
+      "bytes": 21901,
+      "retrievedAt": "2026-11-29"
+    },
+    {
+      "id": "multipazMlDsaKey",
+      "url": "https://raw.githubusercontent.com/openwallet-foundation/multipaz/0.102.0/multipaz/src/commonMain/kotlin/org/multipaz/crypto/MlDsaPublicKey.kt",
+      "sha256": "795914388e6f370ffc39d92bdeed3dbd5e895d8649be9fb114d5d5553f6f70dd",
+      "bytes": 7543,
+      "retrievedAt": "2026-11-29"
     },
     {
       "id": "rfc9881",
