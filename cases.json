@@ -750,6 +750,47 @@
     {"id": "ec2-text-x-same-point", "overall": "INVALID", "reason": "COSE_KEY", "vector": "vectors/cose-ec2-coordinate-types.json", "scope": "A CBOR text x with the same valid P-256 coordinate bytes is not an EC2 byte string."},
     {"id": "ec2-array-y-same-point", "overall": "INVALID", "reason": "COSE_KEY", "vector": "vectors/cose-ec2-coordinate-types.json", "scope": "A CBOR array y with the same valid P-256 coordinate bytes is not the selected EC2 byte string."},
     {"id": "ec2-valid-point-full-document", "overall": "VALID", "vector": "vectors/ec2-invalid-point.json", "scope": "Explicit historical v2 selection accepts a complete signed credential and detached ES256 document signature with a valid holder point under synthetic test policy."},
-    {"id": "ec2-zero-point-signed-credential", "overall": "INVALID", "reason": "COSE_POINT", "vector": "vectors/ec2-invalid-point.json", "scope": "A mathematically valid issuer signature over a complete historical v2 credential cannot admit an invalid EC2 holder point; the detached ES256 document signature is independently valid."}
+    {"id": "ec2-zero-point-signed-credential", "overall": "INVALID", "reason": "COSE_POINT", "vector": "vectors/ec2-invalid-point.json", "scope": "A mathematically valid issuer signature over a complete historical v2 credential cannot admit an invalid EC2 holder point; the detached ES256 document signature is independently valid."},
+    {
+      "id": "pqc-parameter-set-selected-chain",
+      "overall": "VALID",
+      "vector": "vectors/pqc-parameter-sets.json",
+      "scope": "An ML-DSA-65 root, issuer certificate, issuerAuth, holder key, holder proof and status token with an independent ML-DSA-65 document key complete the selected v3 chain."
+    },
+    {
+      "id": "pqc-reject-ml-dsa-87-holder-key",
+      "overall": "INVALID",
+      "reason": "MDOC_PQC_AUTHENTICATION_REQUIRED",
+      "vector": "vectors/pqc-parameter-sets.json",
+      "scope": "A validly issued ML-DSA-87 AKP holder key fails the v3 requirement for an ML-DSA-65 holder key."
+    },
+    {
+      "id": "pqc-reject-ml-dsa-44-holder-key",
+      "overall": "INVALID",
+      "reason": "COSE_KEY",
+      "vector": "vectors/pqc-parameter-sets.json",
+      "scope": "An issuer-signed MSO carrying an ML-DSA-44 AKP device key fails COSE_Key selection."
+    },
+    {
+      "id": "pqc-reject-ml-dsa-87-issuer-certificate",
+      "overall": "INVALID",
+      "reason": "MDOC_PQC_AUTHENTICATION_REQUIRED",
+      "vector": "vectors/pqc-parameter-sets.json",
+      "scope": "An ML-DSA-87 issuer certificate and ML-DSA-87 issuerAuth signature fail the v3 requirement for ML-DSA-65 issuer authentication; the holder primitive rejects the same credential."
+    },
+    {
+      "id": "pqc-reject-ml-dsa-87-root",
+      "overall": "INVALID",
+      "reason": "MDOC_PQC_TRUST_PATH",
+      "vector": "vectors/pqc-parameter-sets.json",
+      "scope": "An ML-DSA-87 root certifying an ML-DSA-65 issuer fails the selected ML-DSA-65 certificate path."
+    },
+    {
+      "id": "pqc-reject-ml-dsa-44-document-key",
+      "overall": "INVALID",
+      "reason": "DOCUMENT_INDEPENDENT_PQ_KEY",
+      "vector": "vectors/pqc-parameter-sets.json",
+      "scope": "A mathematically valid ML-DSA-44 detached document signature fails the independent PQ document-key relation."
+    }
   ]
 }
