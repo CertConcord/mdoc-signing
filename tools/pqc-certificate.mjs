@@ -36,11 +36,13 @@ const utc = seconds => {
     date.slice(11, 13) + date.slice(14, 16) + date.slice(17, 19) + 'Z'));
 };
 const extension = (id, value) => seq(oid(id), bool(true), octet(value));
-const signatureAlgorithm = seq(oid('2.16.840.1.101.3.4.3.18'));
+const signatureOids = { 'ml-dsa-65': '2.16.840.1.101.3.4.3.18', 'ml-dsa-87': '2.16.840.1.101.3.4.3.19' };
 
 export function syntheticPqcCertificate({ subjectKey, signerKey, subject, issuer, serial, at, ca }) {
-  if (subjectKey.asymmetricKeyType !== 'ml-dsa-65' || signerKey.asymmetricKeyType !== 'ml-dsa-65')
-    throw new Error('Synthetic certificate requires ML-DSA-65 keys');
+  const signerOid = signatureOids[signerKey.asymmetricKeyType];
+  if (!signerOid || !['ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'].includes(subjectKey.asymmetricKeyType))
+    throw new Error('Synthetic certificate requires ML-DSA keys and an ML-DSA-65 or ML-DSA-87 signer');
+  const signatureAlgorithm = seq(oid(signerOid));
   const extensions = [
     extension('2.5.29.19', ca ? seq(bool(true)) : seq()),
     extension('2.5.29.15', ca ? bitString(Buffer.from([0x06]), 1) : bitString(Buffer.from([0x80]), 7)),

@@ -54,5 +54,12 @@ for(const entry of readdirSync(join(root,'reference')).filter(name=>name.endsWit
     assert(match[1].startsWith('node:') || (match[1].startsWith('./') && !match[1].includes('..')),entry);
   }
 }
+const runtime=json('runtime.json');
+const runtimeImports=path=>[...readFileSync(join(root,path),'utf8').matchAll(/\b(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)]
+  .map(match=>match[1]).filter(name=>!name.startsWith('node:')).map(name=>'reference/'+name.slice(2));
+const runtimeClosure=new Set(),pending=[...runtime.entries];
+while(pending.length){const path=pending.pop();if(runtimeClosure.has(path))continue;assert(!path.endsWith('.test.mjs'),'runtime imports test: '+path);runtimeClosure.add(path);pending.push(...runtimeImports(path));}
+assert.deepEqual(runtime.modules,[...runtimeClosure].sort(),'runtime module closure');
+assert.deepEqual(runtime.modules,readdirSync(join(root,'reference')).filter(name=>name.endsWith('.mjs')&&!name.endsWith('.test.mjs')).map(name=>'reference/'+name).sort(),'runtime module inventory');
 function walk(dir=''){for(const e of readdirSync(join(root,dir),{withFileTypes:true})){if(['.git','.runtime','node_modules'].includes(e.name))continue;const p=join(dir,e.name);if(e.isDirectory())walk(p);else{const t=readFileSync(join(root,p),'utf8');assert(!/\p{Script=Han}/u.test(t),p);assert(!/-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/.test(t),p);assert(!/github_pat_[A-Za-z0-9_]{40,}|gh[pousr]_[A-Za-z0-9]{30,}/.test(t),p);}}}
 walk();console.log('Draft sources, cases and publication content verified');
