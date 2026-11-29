@@ -804,6 +804,26 @@
       "reason": "MDOC_PQC_TRUST_PATH",
       "vector": "vectors/pqc-intermediate-parameter-set.json",
       "scope": "An ML-DSA-87 intermediate CA between an ML-DSA-65 root and issuer certificate fails the selected ML-DSA-65 certificate path."
+    },
+    {
+      "id": "pqc-holder-proof-ml-dsa-65",
+      "overall": "VALID",
+      "vector": "vectors/pqc-holder-parameter-set.json",
+      "scope": "A DeviceSigned proof by the selected ML-DSA-65 MSO device key passes the holder primitive."
+    },
+    {
+      "id": "pqc-reject-holder-proof-ml-dsa-87",
+      "overall": "INVALID",
+      "reason": "MDOC_HOLDER_PQC_REQUIRED",
+      "vector": "vectors/pqc-holder-parameter-set.json",
+      "scope": "A mathematically valid ML-DSA-87 DeviceSigned proof by an issuer-signed ML-DSA-87 device key fails the v3 holder requirement."
+    },
+    {
+      "id": "pqc-reject-holder-proof-ml-dsa-44",
+      "overall": "INVALID",
+      "reason": "COSE_KEY",
+      "vector": "vectors/pqc-holder-parameter-set.json",
+      "scope": "A mathematically valid ML-DSA-44 DeviceSigned proof by an issuer-signed ML-DSA-44 device key fails COSE_Key selection."
     }
   ]
 }
