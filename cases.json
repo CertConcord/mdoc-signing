@@ -824,6 +824,78 @@
       "reason": "COSE_KEY",
       "vector": "vectors/pqc-holder-parameter-set.json",
       "scope": "A mathematically valid ML-DSA-44 DeviceSigned proof by an issuer-signed ML-DSA-44 device key fails COSE_Key selection."
+    },
+    {
+      "id": "presented-pq-complete-ml-dsa-65",
+      "overall": "VALID",
+      "vector": "vectors/pqc-presented-document.json",
+      "scope": "One entry validates the ML-DSA-65 issuer path, MSO, holder proof, status token and independent detached document signature."
+    },
+    {
+      "id": "presented-pq-complete-ml-dsa-87-document",
+      "overall": "VALID",
+      "vector": "vectors/pqc-presented-document.json",
+      "scope": "The same presented PQ chain accepts an independently certified ML-DSA-87 document key."
+    },
+    {
+      "id": "presented-pq-holder-signature-changed",
+      "overall": "INVALID",
+      "reason": "MDOC_HOLDER_SIGNATURE",
+      "vector": "vectors/pqc-presented-document.json"
+    },
+    {
+      "id": "presented-pq-session-changed",
+      "overall": "INVALID",
+      "reason": "MDOC_HOLDER_SIGNATURE",
+      "vector": "vectors/pqc-presented-document.json"
+    },
+    {
+      "id": "presented-pq-holder-missing",
+      "overall": "INVALID",
+      "reason": "CBOR_LIMIT",
+      "vector": "vectors/pqc-presented-document.json"
+    },
+    {
+      "id": "presented-pq-issuer-signature-changed",
+      "overall": "INVALID",
+      "reason": "COSE_SIGNATURE",
+      "vector": "vectors/pqc-presented-document.json"
+    },
+    {
+      "id": "presented-pq-document-changed",
+      "overall": "INVALID",
+      "reason": "MDOC_DOCUMENT_SIGNATURE",
+      "vector": "vectors/pqc-presented-document.json"
+    },
+    {
+      "id": "presented-pq-status-revoked",
+      "overall": "INVALID",
+      "reason": "MDOC_STATUS_REVOKED",
+      "vector": "vectors/pqc-presented-document.json"
+    },
+    {
+      "id": "presented-pq-status-missing",
+      "overall": "INDETERMINATE",
+      "reason": "MDOC_STATUS_MISSING",
+      "vector": "vectors/pqc-presented-document.json"
+    },
+    {
+      "id": "presented-pq-classical-holder",
+      "overall": "INVALID",
+      "reason": "MDOC_PQC_AUTHENTICATION_REQUIRED",
+      "vector": "vectors/pqc-presented-document.json"
+    },
+    {
+      "id": "presented-pq-classical-holder-legacy-flag",
+      "overall": "INVALID",
+      "reason": "MDOC_PQC_AUTHENTICATION_REQUIRED",
+      "vector": "vectors/pqc-presented-document.json"
+    },
+    {
+      "id": "presented-pq-wrong-anchor",
+      "overall": "INVALID",
+      "reason": "MDOC_PQC_TRUST_PATH",
+      "vector": "vectors/pqc-presented-document.json"
     }
   ]
 }
