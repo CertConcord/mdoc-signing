@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { verify, X509Certificate } from 'node:crypto';
-import { inflateSync } from 'node:zlib';
 import { evaluateSignedDocument } from './base.mjs';
 import { decode } from './cbor.mjs';
 import { evaluatePresentedSignedDocument, verifyPresentedSignedDocument } from './holder-auth.mjs';
+import { verifyPqStatusToken } from './pq-status-token.mjs';
 
 const vectors = JSON.parse(readFileSync(new URL('../vectors/pqc-presented-document.json', import.meta.url)));
 const historicalStatusVectors = JSON.parse(readFileSync(new URL('../vectors/pqc-status-history.json', import.meta.url)));
@@ -37,37 +37,8 @@ function options(item) {
         request.issuer === trust.issuer && request.purpose === 'DOCUMENT_SIGN' &&
         request.statusAlgorithm === 'ML-DSA-65' ? 'VALID' : 'INVALID' };
     },
-    resolveStatus: request => {
-      if (!request.evidence) return { status: 'MISSING', overall: 'INDETERMINATE' };
-      try {
-        const parts = request.evidence.split('.');
-        assert.equal(parts.length, 3);
-        const header = JSON.parse(parse(parts[0]));
-        const claims = JSON.parse(parse(parts[1]));
-        assert.equal(header.alg, request.statusAlgorithm);
-        assert.equal(header.typ, 'statuslist+jwt');
-        assert.equal(header.crit, undefined);
-        assert(verify(null, Buffer.from(parts[0] + '.' + parts[1]),
-          new X509Certificate(request.certificate).publicKey, parse(parts[2])));
-        assert.equal(request.reference.uri, item.selectedStatusURI ?? trust.statusURI);
-        assert.equal(claims.iss, request.reference.uri);
-        assert.equal(claims.sub, request.reference.uri);
-        assert(Number.isSafeInteger(claims.iat) && Number.isSafeInteger(claims.exp) &&
-          claims.exp > claims.iat && claims.exp - claims.iat <= 300 &&
-          claims.iat <= request.knowledgeTime);
-        assert(Number.isSafeInteger(claims.ttl) && claims.ttl > 0 && claims.ttl <= 300);
-        if (claims.exp <= request.knowledgeTime || claims.iat + claims.ttl <= request.knowledgeTime)
-          return { status: 'STALE', overall: 'INDETERMINATE' };
-        assert.equal(claims.status_list.bits, 1);
-        const list = inflateSync(parse(claims.status_list.lst), { maxOutputLength: 1048576 });
-        assert(Number.isSafeInteger(request.reference.idx) && request.reference.idx >= 0 &&
-          request.reference.idx < list.length * 8);
-        if (request.stateTime < claims.iat || request.stateTime >= claims.exp)
-          return { status: 'UNKNOWN', overall: 'INDETERMINATE' };
-        const revoked = Boolean(list[request.reference.idx >> 3] & (1 << (request.reference.idx & 7)));
-        return { status: revoked ? 'REVOKED' : 'GOOD', overall: revoked ? 'INVALID' : 'VALID', algorithm: header.alg };
-      } catch { return { status: 'INVALID', overall: 'INVALID' }; }
-    },
+    resolveStatus: request => verifyPqStatusToken(request,
+      { selectedURI: item.selectedStatusURI ?? trust.statusURI }),
   };
 }
 function evaluate(item, selected = {}) {

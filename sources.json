@@ -1,6 +1,22 @@
 {
-  "reviewDate": "2026-11-27",
+  "reviewDate": "2026-12-02",
   "sources": [
+    {
+      "id": "rfc7515",
+      "url": "https://www.rfc-editor.org/rfc/rfc7515.txt",
+      "sha256": "ecbf84674118e62526511c1237e1deaa86aada86d25b247623a2a7e04ae62e40",
+      "bytes": 131110,
+      "retrievedAt": "2026-12-02T11:36:53Z",
+      "license": "IETF Trust"
+    },
+    {
+      "id": "rfc7519",
+      "url": "https://www.rfc-editor.org/rfc/rfc7519.txt",
+      "sha256": "fecd930e9ccf2276b95c0017c6c4ff5d09352e4bc3c7629946447894e0f97248",
+      "bytes": 63039,
+      "retrievedAt": "2026-12-02T11:36:54Z",
+      "license": "IETF Trust"
+    },
     {
       "id": "rfc8949",
       "url": "https://www.rfc-editor.org/rfc/rfc8949.txt",
@@ -103,6 +119,7 @@
     }
   ],
   "reviewScope": [
+    "RFC 7515 section 4 and RFC 7519 section 4 duplicate member rejection option",
     "RFC 8949 section 4.2.1 core deterministic encoded-key byte ordering",
     "RFC 9053 section 7.1.1 EC2 P-256 coordinate CBOR types",
     "ISO catalog metadata",

@@ -1,0 +1,121 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { verify, X509Certificate } from 'node:crypto';
+import { evaluateSignedDocument, inspectIssuerSigned, SIGNING_NAMESPACE } from './base.mjs';
+import { evaluatePresentedSignedDocument } from './holder-auth.mjs';
+import { verifyPqStatusToken } from './pq-status-token.mjs';
+
+const load = name => JSON.parse(readFileSync(new URL('../vectors/' + name + '.json', import.meta.url)));
+const bytes = hex => Buffer.from(hex, 'hex');
+
+function request(item, selectedURI) {
+  const certificate = bytes(item.certificate);
+  const facts = inspectIssuerSigned(bytes(item.credential), {
+    certificate, issuerKey: new X509Certificate(certificate).publicKey,
+  });
+  const reference = facts.claims.get(SIGNING_NAMESPACE).get('status').get('status_list');
+  return { evidence: item.statusEvidence, reference: {
+    uri: reference.get('uri'), idx: reference.get('idx'),
+  }, certificate, stateTime: item.stateTime, knowledgeTime: item.knowledgeTime,
+  statusAlgorithm: 'ML-DSA-65', selectedURI };
+}
+
+for (const [name, selected] of [
+  ['pqc-base', [null, 'pqc-reject-classic-status-token', 'pqc-status-revoked',
+    'pqc-status-stale', 'pqc-status-invalid-ttl', 'pqc-status-missing']],
+  ['pqc-status-binding', null],
+  ['pqc-status-history', null],
+  ['pqc-presented-document', [null, 'presented-pq-status-revoked',
+    'presented-pq-status-missing', 'presented-pq-status-expired',
+    'presented-pq-status-uri-mismatch', 'presented-pq-status-signature-changed',
+    'presented-pq-status-ttl-stale']],
+]) {
+  const corpus = load(name);
+  for (const id of selected ?? corpus.cases.map(item => item.id)) {
+    const entry = id === null ? {} : corpus.cases.find(item => item.id === id);
+    test(`selected PQ status token: ${name}/${id ?? 'base'}`, () => {
+      const item = { ...(entry.fixture === 'headerFixture' ? corpus.headerFixture : corpus.base), ...entry };
+      const selectedURI = item.selectedStatusURI ?? item.trust?.statusURI ?? corpus.trust.statusURI;
+      const { selectedURI: _, ...statusRequest } = request(item, selectedURI);
+      if (entry.omitKnowledgeTime) delete statusRequest.knowledgeTime;
+      const result = verifyPqStatusToken(statusRequest, { selectedURI });
+      const expected = entry.omitKnowledgeTime ?
+        { overall: 'INVALID', reason: 'MDOC_STATUS_INVALID' } :
+        entry.expected ?? { overall: 'VALID' };
+      assert.deepEqual({ overall: result.overall,
+        ...(result.overall === 'VALID' ? {} : { reason: 'MDOC_STATUS_' + result.status }) },
+      expected);
+    });
+  }
+}
+
+const selectedTokens = load('pq-status-token');
+const selectedCertificate = bytes(selectedTokens.certificate);
+const selectedRoot = new X509Certificate(bytes(selectedTokens.rootCertificate));
+const selectedLeaf = new X509Certificate(selectedCertificate);
+test('selected status signer has a valid synthetic ML-DSA path', () => {
+  assert.equal(selectedRoot.publicKey.asymmetricKeyType, 'ml-dsa-65');
+  assert(selectedRoot.verify(selectedRoot.publicKey));
+  assert(selectedLeaf.verify(selectedRoot.publicKey));
+  assert.equal(selectedLeaf.issuer, selectedRoot.subject);
+});
+for (const entry of selectedTokens.cases) test(`signed selected status token: ${entry.id}`, () => {
+  const parts = entry.evidence.split('.');
+  assert.equal(parts.length, 3);
+  assert.equal(verify(null, Buffer.from(parts[0] + '.' + parts[1]),
+    selectedLeaf.publicKey, Buffer.from(parts[2], 'base64url')), entry.nativeMath);
+  const actual = verifyPqStatusToken({ evidence: entry.evidence,
+    reference: selectedTokens.reference, certificate: selectedCertificate,
+    stateTime: entry.stateTime ?? selectedTokens.stateTime,
+    knowledgeTime: entry.knowledgeTime ?? selectedTokens.knowledgeTime,
+    statusAlgorithm: 'ML-DSA-65',
+  }, { selectedURI: selectedTokens.selectedURI });
+  assert.equal(actual.status, entry.status);
+  assert.deepEqual({ overall: actual.overall,
+    ...(actual.status === 'GOOD' ? {} : { reason: 'MDOC_STATUS_' + actual.status }) },
+  entry.expected);
+  const base = selectedTokens.base;
+  const options = {
+    certificate: selectedCertificate, issuerKey: selectedLeaf.publicKey,
+    trustAnchorCertificate: bytes(selectedTokens.rootCertificate),
+    profileID: base.profileID, documentKeyMode: base.documentKeyMode,
+    stateTime: entry.stateTime ?? selectedTokens.stateTime,
+    knowledgeTime: entry.knowledgeTime ?? selectedTokens.knowledgeTime,
+    statusEvidence: entry.evidence,
+    authorizeIssuer: context => ({ overall:
+      selectedRoot.ca && selectedRoot.verify(selectedRoot.publicKey) &&
+      selectedLeaf.verify(selectedRoot.publicKey) && !selectedLeaf.ca &&
+      selectedLeaf.issuer === selectedRoot.subject &&
+      selectedLeaf.keyUsage.includes('1.0.18013.5.1.2') &&
+      context.issuer === base.issuerURI && context.purpose === 'DOCUMENT_SIGN' &&
+      context.statusAlgorithm === 'ML-DSA-65' ? 'VALID' : 'INVALID' }),
+    resolveStatus: context => verifyPqStatusToken(context,
+      { selectedURI: selectedTokens.selectedURI }),
+  };
+  for (const complete of [
+    evaluateSignedDocument(bytes(base.document), bytes(base.signature),
+      bytes(base.credential), options),
+    evaluatePresentedSignedDocument(bytes(base.document), bytes(base.signature),
+      bytes(base.credential), bytes(base.deviceSigned),
+      bytes(base.sessionTranscript), options),
+  ]) assert.deepEqual({ overall: complete.overall,
+    ...(complete.reason ? { reason: complete.reason } : {}) }, entry.expected);
+});
+
+test('selected status index is captured once before token verification', () => {
+  let reads = 0;
+  const reference = { uri: selectedTokens.selectedURI,
+    get idx() {
+      if (++reads !== 1) throw new Error('Status index was read again');
+      return selectedTokens.reference.idx;
+    },
+  };
+  const actual = verifyPqStatusToken({
+    evidence: selectedTokens.cases[0].evidence, reference,
+    certificate: selectedCertificate, stateTime: selectedTokens.stateTime,
+    knowledgeTime: selectedTokens.knowledgeTime, statusAlgorithm: 'ML-DSA-65',
+  }, { selectedURI: selectedTokens.selectedURI });
+  assert.deepEqual(actual, { status: 'GOOD', overall: 'VALID', algorithm: 'ML-DSA-65' });
+  assert.equal(reads, 1);
+});
