@@ -257,8 +257,11 @@ export function verifyPqStatusToken(request, { selectedURI, selectedAudience,
     if (knowledgeTime >= claims.exp || knowledgeTime - claims.iat >= claims.ttl)
       return decision('STALE');
     insist(object(claims.status_list) && claims.status_list.bits === 1);
-    const list = inflateSync(base64url(claims.status_list.lst),
-      { maxOutputLength: MAX_LIST_BYTES });
+    const compressed = base64url(claims.status_list.lst);
+    const inflated = inflateSync(compressed,
+      { maxOutputLength: MAX_LIST_BYTES, info: true });
+    insist(inflated.engine.bytesWritten === compressed.length);
+    const list = inflated.buffer;
     insist(index < list.length * 8);
     if (stateTime < claims.iat || stateTime >= claims.exp) return decision('UNKNOWN');
     return decision(list[index >> 3] & (1 << (index & 7)) ?

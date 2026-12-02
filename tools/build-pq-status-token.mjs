@@ -129,3 +129,23 @@ writeFileSync(new URL('../vectors/pq-status-token.json', import.meta.url),
       sessionTranscript: sessionTranscript.toString('hex'),
       profileID: BASE_PROFILE, documentKeyMode: 'INDEPENDENT_PQ', issuerURI },
     cases }, null, 2) + '\n');
+const trailingList = Buffer.concat([deflateSync(Buffer.alloc(16)), Buffer.from([0])])
+  .toString('base64url');
+const zlibCases = [
+  { id: 'pq-status-zlib-selected-good', evidence: token(header, payload),
+    expected: { overall: 'VALID' }, status: 'GOOD', nativeMath: true },
+  { id: 'pq-status-zlib-trailing-bytes',
+    evidence: token(header, payload.replace('"lst":"' + list + '"',
+      '"lst":"' + trailingList + '"')),
+    expected: invalid, status: 'INVALID', nativeMath: true },
+];
+writeFileSync(new URL('../vectors/pq-status-zlib.json', import.meta.url),
+  JSON.stringify({ schemaVersion: 1, profile: 'mdoc-signing-draft-03-selected-status-zlib',
+    rootCertificate: rootCertificate.toString('hex'),
+    certificate: certificate.toString('hex'), selectedURI,
+    reference: { uri: selectedURI, idx: 1 }, stateTime: at, knowledgeTime: at,
+    base: { credential: credential.toString('hex'), document: document.toString('hex'),
+      signature: documentSignature.toString('hex'), deviceSigned: deviceSigned.toString('hex'),
+      sessionTranscript: sessionTranscript.toString('hex'),
+      profileID: BASE_PROFILE, documentKeyMode: 'INDEPENDENT_PQ', issuerURI },
+    cases: zlibCases }, null, 2) + '\n');

@@ -2,6 +2,14 @@
   "reviewDate": "2026-12-02",
   "sources": [
     {
+      "id": "rfc1950",
+      "url": "https://www.rfc-editor.org/rfc/rfc1950.txt",
+      "sha256": "8f0475a5c984657bf26277f73df9456c9b97f175084f0c1748f1eb1f0b9b10b9",
+      "bytes": 20502,
+      "retrievedAt": "2026-12-02",
+      "license": "RFC 1950 copyright notice"
+    },
+    {
       "id": "rfc7515",
       "url": "https://www.rfc-editor.org/rfc/rfc7515.txt",
       "sha256": "ecbf84674118e62526511c1237e1deaa86aada86d25b247623a2a7e04ae62e40",
@@ -143,6 +151,7 @@
     }
   ],
   "reviewScope": [
+    "RFC 1950 zlib stream boundary for the selected status-list input",
     "RFC 7515 section 4 and RFC 7519 section 4 duplicate member rejection option",
     "RFC 7797 sections 3 and 7 encoded-payload JWT selection",
     "RFC 8949 section 4.2.1 core deterministic encoded-key byte ordering",
