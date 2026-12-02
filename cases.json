@@ -1078,6 +1078,39 @@
       "reason": "MDOC_NAMESPACES",
       "vector": "vectors/issuer-native-map.json",
       "scope": "A native Map iterator repeating one namespace with a changed claim value cannot silently replace it."
+    },
+    {
+      "id": "pqc-document-native-map-local",
+      "overall": "VALID",
+      "vector": "vectors/pqc-document-native-map.json",
+      "scope": "A local required-header Map reproduces the pinned detached ML-DSA-65 document signature."
+    },
+    {
+      "id": "pqc-document-native-map-foreign",
+      "overall": "VALID",
+      "vector": "vectors/pqc-document-native-map.json",
+      "scope": "A foreign-context native required-header Map prepares and verifies the same pinned detached signature."
+    },
+    {
+      "id": "pqc-document-native-map-prototype-spoof",
+      "overall": "INVALID",
+      "reason": "MDOC_REQUIRED_HEADERS",
+      "vector": "vectors/pqc-document-native-map.json",
+      "scope": "An iterable object with Map.prototype but no native Map storage cannot select required protected headers."
+    },
+    {
+      "id": "pqc-document-native-map-foreign-prototype-spoof",
+      "overall": "INVALID",
+      "reason": "MDOC_REQUIRED_HEADERS",
+      "vector": "vectors/pqc-document-native-map.json",
+      "scope": "A foreign-context iterable Map prototype impostor cannot select required protected headers."
+    },
+    {
+      "id": "pqc-document-native-map-foreign-prototype-spoof-masked",
+      "overall": "INVALID",
+      "reason": "MDOC_REQUIRED_HEADERS",
+      "vector": "vectors/pqc-document-native-map.json",
+      "scope": "A foreign-context Map prototype impostor with its own Map display tag cannot select required protected headers."
     }
   ]
 }
