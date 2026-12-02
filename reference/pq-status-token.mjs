@@ -13,6 +13,21 @@ const decision = (status, algorithm) => ({
 const insist = condition => { if (!condition) throw new Error('Invalid selected status token'); };
 const safeTime = value => Number.isSafeInteger(value) && value >= 0;
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const STATUS_SIGNING_EKU = '1.3.6.1.5.5.7.3.45';
+const DOCUMENT_SIGNING_EKU = '1.0.18013.5.1.2';
+const MAX_CERTIFICATE_BYTES = 8 * 1024 * 1024;
+const activeAt = (certificate, time) =>
+  certificate.validFromDate.getTime() / 1000 <= time &&
+  time < certificate.validToDate.getTime() / 1000;
+function selectedCertificate(value, exact = true) {
+  insist(isNativeBuffer(value));
+  const view = intrinsicUint8View(value);
+  insist(view.byteLength <= MAX_CERTIFICATE_BYTES);
+  const bytes = nativeUint8Copy(view);
+  const certificate = new X509Certificate(bytes);
+  if (exact) insist(certificate.raw.equals(bytes));
+  return { bytes, certificate };
+}
 
 function base64url(value) {
   insist(typeof value === 'string' && /^[A-Za-z0-9_-]*$/.test(value));
@@ -92,10 +107,13 @@ function uniqueJson(bytes) {
 }
 
 // This synchronous single-token verifier selects mathematics and historical
-// coverage. Its caller selects the URI, credential and admitted issuer key.
-export function verifyPqStatusToken(request, { selectedURI, selectedAudience } = {}) {
+// coverage. A separate status signer requires an explicit external policy.
+export function verifyPqStatusToken(request, { selectedURI, selectedAudience,
+  externalStatusIssuer } = {}) {
   try {
-    const { evidence, reference, certificate, stateTime, knowledgeTime, statusAlgorithm } = request;
+    const { evidence, reference, certificate,
+      trustAnchorCertificate: selectedTrustAnchorCertificate,
+      stateTime, knowledgeTime, statusAlgorithm } = request;
     if (evidence === undefined || evidence === null) return decision('MISSING');
     insist(typeof evidence === 'string' && evidence.length <= MAX_TOKEN_CHARS);
     insist(object(reference));
@@ -106,9 +124,48 @@ export function verifyPqStatusToken(request, { selectedURI, selectedAudience } =
     insist(uri.protocol === 'https:' && !uri.username && !uri.password &&
       !uri.hash && uri.href === selectedURI);
     insist(safeTime(stateTime) && safeTime(knowledgeTime) && stateTime <= knowledgeTime &&
-      statusAlgorithm === 'ML-DSA-65' && isNativeBuffer(certificate));
-    const certificateView = intrinsicUint8View(certificate);
-    insist(certificateView.byteLength <= 8 * 1024 * 1024);
+      statusAlgorithm === 'ML-DSA-65');
+    const documentLeaf = selectedCertificate(certificate,
+      externalStatusIssuer !== undefined);
+    const selectedRoot = externalStatusIssuer !== undefined ?
+      selectedCertificate(selectedTrustAnchorCertificate) : undefined;
+    let statusLeaf = documentLeaf;
+    let selectedIssuer = selectedURI;
+    let external;
+    if (externalStatusIssuer !== undefined) {
+      insist(object(externalStatusIssuer));
+      const { identity, documentIssuer, certificate: statusCertificate,
+        trustAnchorCertificate, authorize } = externalStatusIssuer;
+      insist(typeof identity === 'string' && identity !== selectedURI &&
+        identity !== documentIssuer && typeof documentIssuer === 'string' &&
+        request.issuer === documentIssuer && typeof authorize === 'function');
+      const issuerURI = new URL(identity);
+      insist(issuerURI.protocol === 'https:' && !issuerURI.username &&
+        !issuerURI.password && !issuerURI.hash && issuerURI.href === identity);
+      const root = selectedCertificate(trustAnchorCertificate);
+      insist(root.bytes.equals(selectedRoot.bytes));
+      statusLeaf = selectedCertificate(statusCertificate);
+      const rootCert = root.certificate;
+      const documentCert = documentLeaf.certificate;
+      const statusCert = statusLeaf.certificate;
+      insist(rootCert.publicKey.asymmetricKeyType === 'ml-dsa-65' && rootCert.ca &&
+        rootCert.subject === rootCert.issuer && rootCert.verify(rootCert.publicKey) &&
+        documentCert.publicKey.asymmetricKeyType === 'ml-dsa-65' && !documentCert.ca &&
+        documentCert.issuer === rootCert.subject && documentCert.verify(rootCert.publicKey) &&
+        activeAt(rootCert, stateTime) && activeAt(documentCert, stateTime) &&
+        documentCert.keyUsage.includes(DOCUMENT_SIGNING_EKU) &&
+        !documentCert.keyUsage.includes(STATUS_SIGNING_EKU) &&
+        statusCert.publicKey.asymmetricKeyType === 'ml-dsa-65' && !statusCert.ca &&
+        statusCert.issuer === rootCert.subject && statusCert.verify(rootCert.publicKey) &&
+        statusCert.keyUsage.includes(STATUS_SIGNING_EKU) &&
+        !statusCert.keyUsage.includes(DOCUMENT_SIGNING_EKU) &&
+        !statusCert.publicKey.export({ type: 'spki', format: 'der' }).equals(
+          documentCert.publicKey.export({ type: 'spki', format: 'der' })));
+      selectedIssuer = identity;
+      external = { authorize, receiver: externalStatusIssuer,
+        documentIssuer, statusIssuer: identity,
+        statusURI: selectedURI, root, documentLeaf, statusLeaf };
+    }
     const parts = evidence.split('.');
     insist(parts.length === 3);
     const header = uniqueJson(base64url(parts[0]));
@@ -117,14 +174,27 @@ export function verifyPqStatusToken(request, { selectedURI, selectedAudience } =
       !Object.hasOwn(header, 'b64'));
     const signature = base64url(parts[2]);
     insist(signature.length === 3309);
-    const key = new X509Certificate(nativeUint8Copy(certificateView)).publicKey;
+    const key = statusLeaf.certificate.publicKey;
     insist(key.asymmetricKeyType === 'ml-dsa-65' &&
       verify(null, Buffer.from(parts[0] + '.' + parts[1]), key, signature));
     const claims = uniqueJson(base64url(parts[1]));
-    insist(object(claims) && claims.iss === selectedURI && claims.sub === selectedURI &&
+    insist(object(claims) && claims.iss === selectedIssuer && claims.sub === selectedURI &&
       safeTime(claims.iat) && safeTime(claims.exp) && claims.exp > claims.iat &&
       claims.exp - claims.iat <= 300 && claims.iat <= knowledgeTime &&
       safeTime(claims.ttl) && claims.ttl > 0 && claims.ttl <= 300);
+    if (external) {
+      insist(activeAt(external.root.certificate, claims.iat) &&
+        activeAt(external.root.certificate, knowledgeTime) &&
+        activeAt(external.statusLeaf.certificate, claims.iat) &&
+        activeAt(external.statusLeaf.certificate, knowledgeTime));
+      insist(external.authorize.call(external.receiver, {
+        documentIssuer: external.documentIssuer, statusIssuer: external.statusIssuer,
+        statusURI: external.statusURI,
+        documentCertificate: nativeUint8Copy(intrinsicUint8View(external.documentLeaf.bytes)),
+        statusCertificate: nativeUint8Copy(intrinsicUint8View(external.statusLeaf.bytes)),
+        trustAnchorCertificate: nativeUint8Copy(intrinsicUint8View(external.root.bytes)),
+      }) === true);
+    }
     if (Object.hasOwn(claims, 'aud')) {
       const audience = claims.aud;
       insist(typeof selectedAudience === 'string' && selectedAudience.length > 0 &&

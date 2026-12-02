@@ -124,6 +124,14 @@
       "bytes": 59140,
       "retrievedAt": "2026-11-27T14:57:41.320Z",
       "registryLastUpdated": "2026-11-13"
+    },
+    {
+      "id": "ianaStatusSigningEku",
+      "url": "https://www.iana.org/assignments/smi-numbers/smi-numbers.txt",
+      "sha256": "99e3ad6d26e8bd7240233d509e8004721bb226dc5cb1daa4785a543f4cb83ecc",
+      "bytes": 233875,
+      "retrievedAt": "2026-12-02",
+      "registryLastUpdated": "2026-11-23"
     }
   ],
   "reviewScope": [
@@ -140,6 +148,7 @@
     "RFC 10073 composite ML-DSA PKIX identifiers and separation from pure ML-DSA",
     "NIST FIPS 204 pure ML-DSA",
     "IANA COSE Algorithms registry snapshot retrieved 2026-11-27",
+    "IANA PKIX Extended Key Purpose registry status-signing OID snapshot retrieved 2026-12-02",
     "public WG10 algorithm-suite boundary for issuerAuth and DeviceAuth"
   ],
   "publishedBaseline": {
