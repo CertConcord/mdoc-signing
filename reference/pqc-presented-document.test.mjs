@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { verify, X509Certificate } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
+import { evaluateSignedDocument } from './base.mjs';
+import { decode } from './cbor.mjs';
 import { evaluatePresentedSignedDocument, verifyPresentedSignedDocument } from './holder-auth.mjs';
 
 const vectors = JSON.parse(readFileSync(new URL('../vectors/pqc-presented-document.json', import.meta.url)));
@@ -15,11 +17,14 @@ const parse = value => {
 };
 function options(item) {
   const certificate = bytes(item.certificate);
-  const root = new X509Certificate(bytes(vectors.trust.rootCertificate));
+  const trust = item.trust ?? vectors.trust;
+  const root = new X509Certificate(bytes(trust.rootCertificate));
   return {
     certificate, issuerKey: new X509Certificate(certificate).publicKey,
-    trustAnchorCertificate: bytes(item.trustAnchorCertificate ?? vectors.trust.rootCertificate),
+    trustAnchorCertificate: bytes(item.trustAnchorCertificate ?? trust.rootCertificate),
     profileID: item.profileID, documentKeyMode: item.documentKeyMode,
+    requiredProtectedHeaders: item.requiredProtectedHeaders ?
+      decode(bytes(item.requiredProtectedHeaders)) : undefined,
     allowLegacyClassical: item.allowLegacyClassical,
     stateTime: item.stateTime, knowledgeTime: item.knowledgeTime,
     statusEvidence: item.statusEvidence,
@@ -28,7 +33,7 @@ function options(item) {
       return { overall: root.ca && root.verify(root.publicKey) && !leaf.ca &&
         leaf.issuer === root.subject && leaf.verify(root.publicKey) &&
         leaf.keyUsage.includes('1.0.18013.5.1.2') &&
-        request.issuer === vectors.trust.issuer && request.purpose === 'DOCUMENT_SIGN' &&
+        request.issuer === trust.issuer && request.purpose === 'DOCUMENT_SIGN' &&
         request.statusAlgorithm === 'ML-DSA-65' ? 'VALID' : 'INVALID' };
     },
     resolveStatus: request => {
@@ -43,13 +48,15 @@ function options(item) {
         assert.equal(header.crit, undefined);
         assert(verify(null, Buffer.from(parts[0] + '.' + parts[1]),
           new X509Certificate(request.certificate).publicKey, parse(parts[2])));
+        assert.equal(request.reference.uri, item.selectedStatusURI ?? trust.statusURI);
         assert.equal(claims.iss, request.reference.uri);
         assert.equal(claims.sub, request.reference.uri);
         assert(Number.isSafeInteger(claims.iat) && Number.isSafeInteger(claims.exp) &&
-          claims.exp > claims.iat && claims.exp - claims.iat <= 300);
+          claims.exp > claims.iat && claims.exp - claims.iat <= 300 &&
+          claims.iat <= request.knowledgeTime);
         assert(Number.isSafeInteger(claims.ttl) && claims.ttl > 0 && claims.ttl <= 300);
-        assert(claims.iat <= request.knowledgeTime && request.knowledgeTime < claims.exp &&
-          request.knowledgeTime < claims.iat + claims.ttl);
+        if (claims.exp <= request.knowledgeTime || claims.iat + claims.ttl <= request.knowledgeTime)
+          return { status: 'STALE', overall: 'INDETERMINATE' };
         assert.equal(claims.status_list.bits, 1);
         const list = inflateSync(parse(claims.status_list.lst), { maxOutputLength: 1048576 });
         assert(Number.isSafeInteger(request.reference.idx) && request.reference.idx >= 0 &&
@@ -68,11 +75,40 @@ function evaluate(item, selected = {}) {
 }
 
 for (const entry of vectors.cases) test('serialized presented PQ chain: ' + entry.id, () => {
-  const item = { ...base, ...entry };
+  const item = { ...(entry.fixture === 'headerFixture' ? vectors.headerFixture : base), ...entry };
   const result = evaluate(item);
   assert.deepEqual({ overall: result.overall,
     ...(result.reason ? { reason: result.reason } : {}) }, entry.expected);
 });
+
+for (const kind of ['non-enumerable own', 'prototype getter']) {
+  for (const [name, item, expected] of [
+    ['missing', base, { overall: 'INVALID', reason: 'MDOC_DOCUMENT_PROTECTED_HEADERS' }],
+    ['matching', vectors.headerFixture, { overall: 'VALID' }],
+  ]) test(`required document header from ${kind}: ${name}`, () => {
+    const required = decode(bytes(vectors.headerFixture.requiredProtectedHeaders));
+    for (const entry of ['document', 'presentation']) {
+      const selected = options(item);
+      let reads = 0;
+      const descriptor = { configurable: true, get() { reads++; return required; } };
+      if (kind === 'non-enumerable own')
+        Object.defineProperty(selected, 'requiredProtectedHeaders', descriptor);
+      else {
+        delete selected.requiredProtectedHeaders;
+        Object.setPrototypeOf(selected, Object.create(null, {
+          requiredProtectedHeaders: descriptor,
+        }));
+      }
+      const result = entry === 'document' ? evaluateSignedDocument(bytes(item.document),
+        bytes(item.signature), bytes(item.credential), selected) :
+        evaluatePresentedSignedDocument(bytes(item.document), bytes(item.signature),
+          bytes(item.credential), bytes(item.deviceSigned), bytes(item.sessionTranscript), selected);
+      assert.deepEqual({ overall: result.overall,
+        ...(result.reason ? { reason: result.reason } : {}) }, expected);
+      assert.equal(reads, 1);
+    }
+  });
+}
 
 test('presented PQ document verifies every selected signature through one entry', () => {
   const result = evaluate(base);

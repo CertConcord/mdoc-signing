@@ -25,6 +25,6 @@
     "vectors/pqc-parameter-sets.json": "a2ad90554cdc4701bac47e467454833a971cf4e2732c7e0d1f271e7cfdaf0922",
     "vectors/pqc-intermediate-parameter-set.json": "81d988345a96ca91700f23b0937874bc104109d4d256b43a7290855212cf9863",
     "vectors/pqc-holder-parameter-set.json": "3b477821486158826675b91aceae15552d01faf342cdac6036d33999ef9f7414",
-    "vectors/pqc-presented-document.json": "78ec497cf3c0c99383d92fa263cb182ecdf0b8e927a6f96f1dc6111407d108b9"
+    "vectors/pqc-presented-document.json": "0878dc70acaeddc628d9a1776548b2138e1477945dae3bee1f55ae934752b5f0"
   }
 }

@@ -880,6 +880,40 @@
       "vector": "vectors/pqc-presented-document.json"
     },
     {
+      "id": "presented-pq-status-expired",
+      "overall": "INDETERMINATE",
+      "reason": "MDOC_STATUS_STALE",
+      "vector": "vectors/pqc-presented-document.json",
+      "scope": "An authenticated expired ML-DSA-65 status token is stale."
+    },
+    {
+      "id": "presented-pq-status-uri-mismatch",
+      "overall": "INVALID",
+      "reason": "MDOC_STATUS_INVALID",
+      "vector": "vectors/pqc-presented-document.json",
+      "scope": "The authenticated status reference must match the selected status URI."
+    },
+    {
+      "id": "presented-pq-status-signature-changed",
+      "overall": "INVALID",
+      "reason": "MDOC_STATUS_INVALID",
+      "vector": "vectors/pqc-presented-document.json",
+      "scope": "A changed status signature is invalid before freshness is considered."
+    },
+    {
+      "id": "presented-pq-required-header-complete",
+      "overall": "VALID",
+      "vector": "vectors/pqc-presented-document.json",
+      "scope": "The complete PQ presentation includes an application-required protected document header."
+    },
+    {
+      "id": "presented-pq-status-ttl-stale",
+      "overall": "INDETERMINATE",
+      "reason": "MDOC_STATUS_STALE",
+      "vector": "vectors/pqc-presented-document.json",
+      "scope": "An authenticated unexpired status token past its TTL is stale."
+    },
+    {
       "id": "presented-pq-classical-holder",
       "overall": "INVALID",
       "reason": "MDOC_PQC_AUTHENTICATION_REQUIRED",
