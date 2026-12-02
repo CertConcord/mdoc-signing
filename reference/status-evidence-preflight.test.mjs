@@ -39,6 +39,9 @@ test('bounded encoder preserves exact small CBOR bytes and rejects aggregate ove
     'status-evidence-preflight-growing-array',
     'status-evidence-preflight-record-item-budget',
     'status-evidence-preflight-direct-header-iterator-budget',
+    'status-evidence-preflight-deleted-record-key',
+    'status-evidence-preflight-proxy-array-length',
+    'status-evidence-preflight-map-extra-pair',
   ]);
   const values = ['a', [1, 2, 3], new Map([['a', 1], ['b', 2]])];
   for (const value of values) {
@@ -150,9 +153,19 @@ test('direct protected-header iteration stops at the bounded item count', () => 
   const { publicKey } = generateKeyPairSync('ml-dsa-65');
   const headers = new Map();
   let yielded = 0;
+  let extraPairReads = 0;
   headers[Symbol.iterator] = function* () {
     for (let i = 0; i < row.offeredEntries; i++) {
       yielded++;
+      if (i === row.expected.yieldedEntries - 1) {
+        const pair = [];
+        Object.defineProperties(pair, {
+          0: { get() { extraPairReads++; return `header-${i}`; } },
+          1: { get() { extraPairReads++; return null; } },
+        });
+        yield pair;
+        continue;
+      }
       yield [`header-${i}`, null];
     }
   };
@@ -160,4 +173,53 @@ test('direct protected-header iteration stops at the bounded item count', () => 
     credential: Buffer.from([2]), publicKey, requiredProtectedHeaders: headers,
   }), { code: row.expected.reason });
   assert.equal(yielded, row.expected.yieldedEntries);
+  assert.equal(extraPairReads, row.expected.extraPairReads);
+});
+
+test('bounded plain records preserve deletion during value enumeration', () => {
+  const row = cases['status-evidence-preflight-deleted-record-key'];
+  const record = () => {
+    const input = {};
+    Object.defineProperty(input, row.firstKey, { enumerable: true, get() {
+      delete input[row.deletedKey];
+      return row.firstValue;
+    } });
+    input[row.deletedKey] = row.deletedValue;
+    return input;
+  };
+  const original = encode(record());
+  assert.equal(original.toString('hex'), row.expected.encodedHex);
+  assert.deepEqual(encodeBounded(record(), original.length), original);
+});
+
+test('proxy array length is validated before element reads', () => {
+  const row = cases['status-evidence-preflight-proxy-array-length'];
+  let elementReads = 0;
+  const values = new Proxy([1, 2], { get(target, property, receiver) {
+    if (property === 'length') return row.reportedLength;
+    if (property === '0' || property === '1') elementReads++;
+    return Reflect.get(target, property, receiver);
+  } });
+  assert.throws(() => encodeBounded(values), { code: row.expected.reason });
+  assert.equal(elementReads, row.expected.elementReads);
+});
+
+test('over-budget Map entries do not read the extra pair', () => {
+  const row = cases['status-evidence-preflight-map-extra-pair'];
+  const source = new Map();
+  let extraPairReads = 0;
+  source.entries = function* () {
+    for (let i = 0; i < row.offeredEntries; i++) {
+      if (i === row.offeredEntries - 1) {
+        const pair = [];
+        Object.defineProperties(pair, {
+          0: { get() { extraPairReads++; return `key-${i}`; } },
+          1: { get() { extraPairReads++; return null; } },
+        });
+        yield pair;
+      } else yield [`key-${i}`, null];
+    }
+  };
+  assert.throws(() => encodeBounded(source), { code: row.expected.reason });
+  assert.equal(extraPairReads, row.expected.extraPairReads);
 });

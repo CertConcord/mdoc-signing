@@ -1172,6 +1172,26 @@
       "reason": "CBOR_ITEM_BUDGET",
       "vector": "vectors/status-evidence-preflight.json",
       "scope": "The direct document primitive stops collecting configured protected headers at the item budget."
+    },
+    {
+      "id": "status-evidence-preflight-deleted-record-key",
+      "overall": "VALID",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "A plain record getter that deletes a following key retains ordinary Object.entries encoding behavior."
+    },
+    {
+      "id": "status-evidence-preflight-proxy-array-length",
+      "overall": "INVALID",
+      "reason": "CBOR_ARRAY_LENGTH",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "A proxy array must report a nonnegative safe integer length before any element is read."
+    },
+    {
+      "id": "status-evidence-preflight-map-extra-pair",
+      "overall": "INVALID",
+      "reason": "CBOR_ITEM_BUDGET",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "The first over-budget Map pair is not destructured before rejection."
     }
   ]
 }

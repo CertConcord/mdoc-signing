@@ -83,6 +83,7 @@ function encodeValue(v, depth, maxBytes, budget) {
   }
   if (Array.isArray(v)) {
     const count = v.length;
+    requireThat(Number.isSafeInteger(count) && count >= 0, 'CBOR_ARRAY_LENGTH');
     if (budget) requireThat(count <= budget.items, 'CBOR_ITEM_BUDGET');
     const prefix = head(4, count);
     within(prefix.length);
@@ -104,11 +105,13 @@ function encodeValue(v, depth, maxBytes, budget) {
   const keys = nativeMap ? undefined : Object.keys(v);
   if (keys) requireThat(keys.length <= entryLimit, 'CBOR_ITEM_BUDGET');
   const pairs = nativeMap ? v.entries() : (function* () {
-    for (const key of keys) yield [key, v[key]];
+    for (const key of keys)
+      if (Object.prototype.propertyIsEnumerable.call(v, key)) yield [key, v[key]];
   })();
   // Capture each key and value before advancing an iterator that reuses its pair.
-  for (const [k, x] of pairs) {
+  for (const pair of pairs) {
     requireThat(entries.length < entryLimit, 'CBOR_ITEM_BUDGET');
+    const [k, x] = pair;
     requireThat(typeof k === 'string' || Number.isSafeInteger(k) || typeof k === 'bigint', 'CBOR_MAP_KEY');
     const key = encodeValue(k, depth + 1, maxBytes - keyBytes, budget);
     keyBytes += key.length;

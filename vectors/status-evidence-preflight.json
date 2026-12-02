@@ -61,7 +61,28 @@
       "id": "status-evidence-preflight-direct-header-iterator-budget",
       "kind": "direct-header-iterator-budget",
       "offeredEntries": 60000,
-      "expected": { "overall": "INVALID", "reason": "CBOR_ITEM_BUDGET", "yieldedEntries": 50000 }
+      "expected": { "overall": "INVALID", "reason": "CBOR_ITEM_BUDGET", "yieldedEntries": 50000, "extraPairReads": 0 }
+    },
+    {
+      "id": "status-evidence-preflight-deleted-record-key",
+      "kind": "deleted-record-key",
+      "firstKey": "first",
+      "deletedKey": "second",
+      "firstValue": 1,
+      "deletedValue": 2,
+      "expected": { "overall": "VALID", "encodedHex": "a165666972737401" }
+    },
+    {
+      "id": "status-evidence-preflight-proxy-array-length",
+      "kind": "proxy-array-length",
+      "reportedLength": "2",
+      "expected": { "overall": "INVALID", "reason": "CBOR_ARRAY_LENGTH", "elementReads": 0 }
+    },
+    {
+      "id": "status-evidence-preflight-map-extra-pair",
+      "kind": "map-extra-pair",
+      "offeredEntries": 50000,
+      "expected": { "overall": "INVALID", "reason": "CBOR_ITEM_BUDGET", "extraPairReads": 0 }
     }
   ]
 }

@@ -282,8 +282,9 @@ function signatureParameters(document, { credential, publicKey, requiredProtecte
   // Capture each pair before advancing an iterator that may reuse its entry array.
   const selectedEntries = [];
   const maxHeaderEntries = Math.floor((DEFAULT_CBOR_MAX_ITEMS - 1) / 2);
-  for (const [key, value] of requiredProtectedHeaders) {
+  for (const pair of requiredProtectedHeaders) {
     requireThat(selectedEntries.length < maxHeaderEntries, 'CBOR_ITEM_BUDGET');
+    const [key, value] = pair;
     selectedEntries.push([key, value]);
   }
   const selectedHeaders = new Map(selectedEntries);
