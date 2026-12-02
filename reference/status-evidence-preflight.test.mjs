@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { encode, encodeBounded } from './cbor.mjs';
-import { evaluateSignedDocument, verifySigningCredential } from './base.mjs';
+import { evaluateSignedDocument, prepareDocumentSignature, verifySigningCredential } from './base.mjs';
 import { evaluatePresentedSignedDocument } from './holder-auth.mjs';
 
 const vectors = JSON.parse(readFileSync(new URL('../vectors/status-evidence-preflight.json', import.meta.url)));
@@ -34,6 +35,10 @@ test('bounded encoder preserves exact small CBOR bytes and rejects aggregate ove
     'status-evidence-preflight-aggregate-array',
     'status-evidence-preflight-aggregate-map',
     'status-evidence-preflight-item-budget',
+    'status-evidence-preflight-resizable-bytes',
+    'status-evidence-preflight-growing-array',
+    'status-evidence-preflight-record-item-budget',
+    'status-evidence-preflight-direct-header-iterator-budget',
   ]);
   const values = ['a', [1, 2, 3], new Map([['a', 1], ['b', 2]])];
   for (const value of values) {
@@ -91,4 +96,68 @@ test('both complete entries avoid allocating oversized external status evidence'
     assert.equal(evaluatePresentedSignedDocument(malformed, malformed, malformed,
       malformed, malformed, options).overall, 'INVALID');
   });
+});
+
+test('bounded native bytes retain the admitted span when backing storage grows', () => {
+  const row = cases['status-evidence-preflight-resizable-bytes'];
+  const storage = new ArrayBuffer(row.initialBytes.length, { maxByteLength: row.grownLength });
+  const source = new Uint8Array(storage);
+  source.set(row.initialBytes);
+  assert.equal(typeof storage.resize, 'function');
+  const originalFrom = Buffer.from;
+  let grew = false;
+  Buffer.from = function (value, ...arguments_) {
+    if (!grew && Array.isArray(value) && value.length === 1 && value[0] === 0x44) {
+      grew = true;
+      storage.resize(row.grownLength);
+    }
+    return originalFrom.call(this, value, ...arguments_);
+  };
+  let encoded;
+  try { encoded = encodeBounded(source, row.maxBytes); }
+  finally { Buffer.from = originalFrom; }
+  assert.equal(grew, true);
+  assert.equal(encoded.toString('hex'), row.expected.encodedHex);
+});
+
+test('bounded arrays use one admitted length despite an appending getter', () => {
+  const row = cases['status-evidence-preflight-growing-array'];
+  const values = [...row.initialItems];
+  Object.defineProperty(values, '0', { configurable: true, get() {
+    values.push(row.appendedItem);
+    return row.initialItems[0];
+  } });
+  assert.equal(encodeBounded(values, row.expected.encodedHex.length / 2).toString('hex'),
+    row.expected.encodedHex);
+  assert.equal(values.length, row.initialItems.length + 1);
+});
+
+test('over-budget plain records do not read any values', () => {
+  const row = cases['status-evidence-preflight-record-item-budget'];
+  const keys = Array.from({ length: row.keyCount }, (_, i) => `key-${i}`);
+  let valueReads = 0;
+  const record = new Proxy({}, {
+    ownKeys: () => keys,
+    getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
+    get: () => { valueReads++; return null; },
+  });
+  assert.throws(() => encodeBounded(record), { code: row.expected.reason });
+  assert.equal(valueReads, row.expected.valueReads);
+});
+
+test('direct protected-header iteration stops at the bounded item count', () => {
+  const row = cases['status-evidence-preflight-direct-header-iterator-budget'];
+  const { publicKey } = generateKeyPairSync('ml-dsa-65');
+  const headers = new Map();
+  let yielded = 0;
+  headers[Symbol.iterator] = function* () {
+    for (let i = 0; i < row.offeredEntries; i++) {
+      yielded++;
+      yield [`header-${i}`, null];
+    }
+  };
+  assert.throws(() => prepareDocumentSignature(Buffer.from([1]), {
+    credential: Buffer.from([2]), publicKey, requiredProtectedHeaders: headers,
+  }), { code: row.expected.reason });
+  assert.equal(yielded, row.expected.yieldedEntries);
 });

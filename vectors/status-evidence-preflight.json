@@ -35,6 +35,33 @@
       "kind": "array-items",
       "count": 100000,
       "expected": { "overall": "INVALID", "reason": "CBOR_ITEM_BUDGET" }
+    },
+    {
+      "id": "status-evidence-preflight-resizable-bytes",
+      "kind": "resizable-bytes",
+      "initialBytes": [1, 2, 3, 4],
+      "grownLength": 8,
+      "maxBytes": 5,
+      "expected": { "overall": "VALID", "encodedHex": "4401020304" }
+    },
+    {
+      "id": "status-evidence-preflight-growing-array",
+      "kind": "growing-array",
+      "initialItems": [1, 2],
+      "appendedItem": 3,
+      "expected": { "overall": "VALID", "encodedHex": "820102" }
+    },
+    {
+      "id": "status-evidence-preflight-record-item-budget",
+      "kind": "record-item-budget",
+      "keyCount": 50000,
+      "expected": { "overall": "INVALID", "reason": "CBOR_ITEM_BUDGET", "valueReads": 0 }
+    },
+    {
+      "id": "status-evidence-preflight-direct-header-iterator-budget",
+      "kind": "direct-header-iterator-budget",
+      "offeredEntries": 60000,
+      "expected": { "overall": "INVALID", "reason": "CBOR_ITEM_BUDGET", "yieldedEntries": 50000 }
     }
   ]
 }

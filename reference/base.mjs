@@ -1,6 +1,6 @@
 import { createHash, createPublicKey, KeyObject, randomBytes, sign, verify, X509Certificate } from 'node:crypto';
 import { types } from 'node:util';
-import { Tag, boundedCborView, encode, encodeBounded, decode, get, embedded, unembed, coseKey, coseJWK } from './cbor.mjs';
+import { Tag, DEFAULT_CBOR_MAX_ITEMS, boundedCborView, encode, encodeBounded, decode, get, embedded, unembed, coseKey, coseJWK } from './cbor.mjs';
 import { documentKeyRelation } from './key-relation.mjs';
 import { requireThat, validationFailure } from './errors.mjs';
 import { isNativeBuffer, nativeUint8Copy } from './native-bytes.mjs';
@@ -281,7 +281,11 @@ function signatureParameters(document, { credential, publicKey, requiredProtecte
   requireThat(types.isMap(requiredProtectedHeaders), 'MDOC_REQUIRED_HEADERS');
   // Capture each pair before advancing an iterator that may reuse its entry array.
   const selectedEntries = [];
-  for (const [key, value] of requiredProtectedHeaders) selectedEntries.push([key, value]);
+  const maxHeaderEntries = Math.floor((DEFAULT_CBOR_MAX_ITEMS - 1) / 2);
+  for (const [key, value] of requiredProtectedHeaders) {
+    requireThat(selectedEntries.length < maxHeaderEntries, 'CBOR_ITEM_BUDGET');
+    selectedEntries.push([key, value]);
+  }
   const selectedHeaders = new Map(selectedEntries);
   requireThat(selectedHeaders.size === selectedEntries.length, 'MDOC_REQUIRED_HEADERS');
   const eligibleLabel = key => text(key) || Number.isSafeInteger(key) ||

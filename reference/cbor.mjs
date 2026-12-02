@@ -23,6 +23,7 @@ export class Tag {
 }
 export const embedded = (value) => new Tag(24, encode(value));
 export const DEFAULT_CBOR_MAX_BYTES = 8 * 1024 * 1024;
+export const DEFAULT_CBOR_MAX_ITEMS = 100000;
 export function boundedCborView(input, maxBytes = DEFAULT_CBOR_MAX_BYTES) {
   requireThat(types.isUint8Array(input), 'CBOR_TYPE');
   const view = intrinsicUint8View(input);
@@ -65,9 +66,11 @@ function encodeValue(v, depth, maxBytes, budget) {
   }
   if (types.isUint8Array(v)) {
     const view = intrinsicUint8View(v);
-    const prefix = head(2, view.byteLength);
-    within(prefix.length + view.byteLength);
-    const bytes = nativeUint8Copy(v);
+    const length = view.byteLength;
+    const prefix = head(2, length);
+    within(prefix.length + length);
+    const bytes = nativeUint8Copy(view);
+    requireThat(bytes.length === length, 'CBOR_SIZE');
     return Buffer.concat([prefix, bytes], prefix.length + bytes.length);
   }
   if (typeof v === 'string') {
@@ -79,12 +82,13 @@ function encodeValue(v, depth, maxBytes, budget) {
     return Buffer.concat([prefix, b], prefix.length + b.length);
   }
   if (Array.isArray(v)) {
-    if (budget) requireThat(v.length <= budget.items, 'CBOR_ITEM_BUDGET');
-    const prefix = head(4, v.length);
+    const count = v.length;
+    if (budget) requireThat(count <= budget.items, 'CBOR_ITEM_BUDGET');
+    const prefix = head(4, count);
     within(prefix.length);
     const parts = [prefix];
     let length = prefix.length;
-    for (let i = 0; i < v.length; i++) {
+    for (let i = 0; i < count; i++) {
       const item = encodeValue(v[i], depth + 1, maxBytes - length, budget);
       length += item.length;
       parts.push(item);
@@ -96,8 +100,14 @@ function encodeValue(v, depth, maxBytes, budget) {
   const entries = [];
   let keyBytes = 0;
   const entryLimit = budget ? Math.floor(budget.items / 2) : Infinity;
+  // For plain records, check the key count before invoking any value getters.
+  const keys = nativeMap ? undefined : Object.keys(v);
+  if (keys) requireThat(keys.length <= entryLimit, 'CBOR_ITEM_BUDGET');
+  const pairs = nativeMap ? v.entries() : (function* () {
+    for (const key of keys) yield [key, v[key]];
+  })();
   // Capture each key and value before advancing an iterator that reuses its pair.
-  for (const [k, x] of nativeMap ? v.entries() : Object.entries(v)) {
+  for (const [k, x] of pairs) {
     requireThat(entries.length < entryLimit, 'CBOR_ITEM_BUDGET');
     requireThat(typeof k === 'string' || Number.isSafeInteger(k) || typeof k === 'bigint', 'CBOR_MAP_KEY');
     const key = encodeValue(k, depth + 1, maxBytes - keyBytes, budget);
@@ -156,7 +166,7 @@ export function encode(v, depth = 0) {
 }
 export function encodeBounded(value, maxBytes = DEFAULT_CBOR_MAX_BYTES) {
   requireThat(Number.isSafeInteger(maxBytes) && maxBytes >= 0, 'CBOR_SIZE');
-  return encodeValue(value, 0, maxBytes, { items: 100000 });
+  return encodeValue(value, 0, maxBytes, { items: DEFAULT_CBOR_MAX_ITEMS });
 }
 export function decode(
   input,
