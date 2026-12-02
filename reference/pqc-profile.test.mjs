@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createPublicKey, verify, X509Certificate } from 'node:crypto';
-import { inflateSync } from 'node:zlib';
 import { BASE_PROFILE, evaluateSignedDocument, verifySignedDocument } from './base.mjs';
 import { verifyHolderAuthentication } from './holder-auth.mjs';
+import { verifyPqStatusToken } from './pq-status-token.mjs';
 import { coseJWK, decode, get, unembed } from './cbor.mjs';
 
 const vectors = JSON.parse(readFileSync(new URL('../vectors/pqc-base.json', import.meta.url)));
@@ -32,29 +32,8 @@ const parse = part => {
   assert.equal(value.toString('base64url'), part);
   return value;
 };
-function statusDecision({ evidence, reference, certificate, stateTime, knowledgeTime, statusAlgorithm }, trust) {
-  if (!evidence) return result('MISSING');
-  try {
-    const parts = evidence.split('.'); assert.equal(parts.length, 3);
-    const header = JSON.parse(parse(parts[0]));
-    assert.equal(header.alg, statusAlgorithm); assert.equal(header.typ, 'statuslist+jwt');
-    assert.equal(header.crit, undefined);
-    assert(verify(null, Buffer.from(parts[0] + '.' + parts[1]),
-      new X509Certificate(certificate).publicKey, parse(parts[2])));
-    const claims = JSON.parse(parse(parts[1]));
-    assert.equal(reference.uri, trust.statusURI);
-    assert.equal(claims.iss, reference.uri); assert.equal(claims.sub, reference.uri);
-    assert(Number.isSafeInteger(claims.iat) && Number.isSafeInteger(claims.exp) &&
-      claims.exp > claims.iat && claims.exp - claims.iat <= 300 && claims.iat <= knowledgeTime);
-    assert(Number.isSafeInteger(claims.ttl) && claims.ttl > 0 && claims.ttl <= 300);
-    if (claims.exp <= knowledgeTime || claims.iat + claims.ttl <= knowledgeTime) return result('STALE');
-    assert.equal(claims.status_list.bits, 1);
-    const bits = inflateSync(parse(claims.status_list.lst), { maxOutputLength: 1048576 });
-    assert(reference.idx >= 0 && reference.idx < bits.length * 8);
-    if (stateTime < claims.iat || stateTime >= claims.exp) return result('UNKNOWN');
-    return result(bits[reference.idx >> 3] & (1 << (reference.idx & 7)) ? 'REVOKED' : 'GOOD', header.alg);
-  } catch { return result('INVALID'); }
-}
+const statusDecision = (request, trust) =>
+  verifyPqStatusToken(request, { selectedURI: trust.statusURI });
 function parameters(vector, trust = vectors.trust) {
   const certificate = bytes(vector.certificate);
   const root = new X509Certificate(bytes(trust.rootCertificate));

@@ -50,6 +50,8 @@ The [presented-document entry](reference/holder-auth.mjs) combines complete docu
 
 [Historical PQ status vectors](vectors/pqc-status-history.json) use one ML-DSA-65 signed status token with two selected state times. The illustrative resolver reports `UNKNOWN` when the token was issued after the historical state time, and `GOOD` when the same authenticated token covers that time. A second signed `bits=2` token is allowed by the public Token Status List draft but rejected by this profile's `bits=1` selection. The [source note](reference/status-historical-time-research-2026-12-02.md) distinguishes the draft rule from this application rule.
 
+The [selected PQ status-token verifier](reference/pq-status-token.mjs) is a synchronous, bounded helper for the externally selected status URI and issuer certificate. It checks the compact ML-DSA-65 JWS, exact URI and status index, an encoded-payload header without explicit b64 or crit, optional selected audience and not-before time, duplicate JSON members, 300-second lifetime and TTL, one-megabyte inflated list, and the historical state window. [Saved signed tokens](vectors/pq-status-token.json) include duplicate protected, claim and nested-list members whose signatures remain mathematically valid. The complete document and presentation regressions use this same verifier through their status callbacks; issuer admission and evidence retrieval stay with the application policy.
+
 Run with Node.js 24.15 or later:
 
     npm run check
