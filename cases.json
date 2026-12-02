@@ -1111,6 +1111,41 @@
       "reason": "MDOC_REQUIRED_HEADERS",
       "vector": "vectors/pqc-document-native-map.json",
       "scope": "A foreign-context Map prototype impostor with its own Map display tag cannot select required protected headers."
+    },
+    {
+      "id": "status-evidence-preflight-oversized-string",
+      "overall": "INVALID",
+      "reason": "CBOR_SIZE",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "An external status string above the CBOR snapshot limit is rejected before its large byte allocation."
+    },
+    {
+      "id": "status-evidence-preflight-oversized-bytes",
+      "overall": "INVALID",
+      "reason": "CBOR_SIZE",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "An external status byte view above the CBOR snapshot limit is rejected before copying it."
+    },
+    {
+      "id": "status-evidence-preflight-aggregate-array",
+      "overall": "INVALID",
+      "reason": "CBOR_SIZE",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "A bounded array snapshot rejects its aggregate CBOR size before concatenation."
+    },
+    {
+      "id": "status-evidence-preflight-aggregate-map",
+      "overall": "INVALID",
+      "reason": "CBOR_SIZE",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "A bounded map snapshot rejects its aggregate CBOR size before concatenation."
+    },
+    {
+      "id": "status-evidence-preflight-item-budget",
+      "overall": "INVALID",
+      "reason": "CBOR_ITEM_BUDGET",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "A bounded array snapshot checks the decoder's item budget before encoding its elements."
     }
   ]
 }

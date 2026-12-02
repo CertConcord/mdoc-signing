@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "source": "Reference input budget for external status evidence and configured protected headers; no COSE or ISO wire rule",
+  "cases": [
+    {
+      "id": "status-evidence-preflight-oversized-string",
+      "kind": "string",
+      "character": "x",
+      "count": 8388609,
+      "expected": { "overall": "INVALID", "reason": "CBOR_SIZE" }
+    },
+    {
+      "id": "status-evidence-preflight-oversized-bytes",
+      "kind": "bytes",
+      "byte": 0,
+      "count": 8388609,
+      "expected": { "overall": "INVALID", "reason": "CBOR_SIZE" }
+    },
+    {
+      "id": "status-evidence-preflight-aggregate-array",
+      "kind": "array",
+      "items": [1, 2, 3],
+      "maxBytes": 3,
+      "expected": { "overall": "INVALID", "reason": "CBOR_SIZE" }
+    },
+    {
+      "id": "status-evidence-preflight-aggregate-map",
+      "kind": "map",
+      "entries": [["a", 1], ["b", 2]],
+      "maxBytes": 6,
+      "expected": { "overall": "INVALID", "reason": "CBOR_SIZE" }
+    },
+    {
+      "id": "status-evidence-preflight-item-budget",
+      "kind": "array-items",
+      "count": 100000,
+      "expected": { "overall": "INVALID", "reason": "CBOR_ITEM_BUDGET" }
+    }
+  ]
+}

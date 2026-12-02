@@ -42,38 +42,89 @@ function head(m, v) {
   }
   return b;
 }
-export function encode(v, depth = 0) {
+function encodeValue(v, depth, maxBytes, budget) {
   requireThat(depth < 32, 'CBOR_DEPTH');
-  const e = (x) => encode(x, depth + 1);
-  if (v === null) return Buffer.from([246]);
-  if (typeof v === 'boolean') return Buffer.from([v ? 245 : 244]);
+  if (budget) {
+    requireThat(budget.items > 0, 'CBOR_LIMIT');
+    budget.items--;
+  }
+  const within = length => requireThat(length <= maxBytes, 'CBOR_SIZE');
+  if (v === null) { within(1); return Buffer.from([246]); }
+  if (typeof v === 'boolean') { within(1); return Buffer.from([v ? 245 : 244]); }
   if (typeof v === 'number') requireThat(Number.isSafeInteger(v), 'CBOR_INTEGER');
-  if (typeof v === 'number' || typeof v === 'bigint')
-    return BigInt(v) >= 0n ? head(0, v) : head(1, -1n - BigInt(v));
-  if (v instanceof Tag) return Buffer.concat([head(6, v.tag), e(v.value)]);
+  if (typeof v === 'number' || typeof v === 'bigint') {
+    const bytes = BigInt(v) >= 0n ? head(0, v) : head(1, -1n - BigInt(v));
+    within(bytes.length);
+    return bytes;
+  }
+  if (v instanceof Tag) {
+    const prefix = head(6, v.tag);
+    within(prefix.length);
+    const value = encodeValue(v.value, depth + 1, maxBytes - prefix.length, budget);
+    return Buffer.concat([prefix, value], prefix.length + value.length);
+  }
   if (types.isUint8Array(v)) {
+    const view = intrinsicUint8View(v);
+    const prefix = head(2, view.byteLength);
+    within(prefix.length + view.byteLength);
     const bytes = nativeUint8Copy(v);
-    return Buffer.concat([head(2, bytes.length), bytes]);
+    return Buffer.concat([prefix, bytes], prefix.length + bytes.length);
   }
   if (typeof v === 'string') {
+    const length = Buffer.byteLength(v);
+    const prefix = head(3, length);
+    within(prefix.length + length);
     const b = Buffer.from(v);
     requireThat(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(b) === v, 'CBOR_TEXT');
-    return Buffer.concat([head(3, b.length), b]);
+    return Buffer.concat([prefix, b], prefix.length + b.length);
   }
-  if (Array.isArray(v)) return Buffer.concat([head(4, v.length), ...v.map(e)]);
+  if (Array.isArray(v)) {
+    if (budget) requireThat(v.length <= budget.items, 'CBOR_ITEM_BUDGET');
+    const prefix = head(4, v.length);
+    within(prefix.length);
+    const parts = [prefix];
+    let length = prefix.length;
+    for (let i = 0; i < v.length; i++) {
+      const item = encodeValue(v[i], depth + 1, maxBytes - length, budget);
+      length += item.length;
+      parts.push(item);
+    }
+    return Buffer.concat(parts, length);
+  }
   const nativeMap = types.isMap(v);
   requireThat(nativeMap || (v && [Object.prototype, null].includes(Object.getPrototypeOf(v))), 'CBOR_TYPE');
   const entries = [];
+  let keyBytes = 0;
+  const entryLimit = budget ? Math.floor(budget.items / 2) : Infinity;
   // Capture each key and value before advancing an iterator that reuses its pair.
   for (const [k, x] of nativeMap ? v.entries() : Object.entries(v)) {
+    requireThat(entries.length < entryLimit, 'CBOR_ITEM_BUDGET');
     requireThat(typeof k === 'string' || Number.isSafeInteger(k) || typeof k === 'bigint', 'CBOR_MAP_KEY');
-    entries.push([e(k), x]);
+    const key = encodeValue(k, depth + 1, maxBytes - keyBytes, budget);
+    keyBytes += key.length;
+    entries.push([key, x]);
   }
   // RFC 8949 section 4.2.1 core deterministic order, not legacy length-first order.
   entries.sort((a, b) => Buffer.compare(a[0], b[0]));
   for (let i = 1; i < entries.length; i++)
     requireThat(!entries[i - 1][0].equals(entries[i][0]), 'CBOR_DUPLICATE');
-  return Buffer.concat([head(5, entries.length), ...entries.flatMap(([k, x]) => [k, e(x)])]);
+  const prefix = head(5, entries.length);
+  within(prefix.length + keyBytes);
+  const parts = [prefix];
+  let length = prefix.length;
+  for (const [key, value] of entries) {
+    parts.push(key);
+    length += key.length;
+    const item = encodeValue(value, depth + 1, maxBytes - length, budget);
+    length += item.length;
+    parts.push(item);
+  }
+  return Buffer.concat(parts, length);
+}
+export const encode = (value, depth = 0) => encodeValue(value, depth, Infinity);
+export function encodeBounded(value, maxBytes = DEFAULT_CBOR_MAX_BYTES) {
+  requireThat(Number.isSafeInteger(maxBytes) && maxBytes >= 0, 'CBOR_SIZE');
+  return encodeValue(value, 0, maxBytes, { items: 100000 });
 }
 export function decode(
   input,

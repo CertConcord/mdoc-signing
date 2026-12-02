@@ -1,6 +1,6 @@
 import { createHash, createPublicKey, KeyObject, randomBytes, sign, verify, X509Certificate } from 'node:crypto';
 import { types } from 'node:util';
-import { Tag, boundedCborView, encode, decode, get, embedded, unembed, coseKey, coseJWK } from './cbor.mjs';
+import { Tag, boundedCborView, encode, encodeBounded, decode, get, embedded, unembed, coseKey, coseJWK } from './cbor.mjs';
 import { documentKeyRelation } from './key-relation.mjs';
 import { requireThat, validationFailure } from './errors.mjs';
 import { isNativeBuffer, nativeUint8Copy } from './native-bytes.mjs';
@@ -17,7 +17,7 @@ const same = (a, b) => Buffer.isBuffer(a) && Buffer.isBuffer(b) && a.equals(b);
 const ownedBytes = value => { const bytes = Buffer.alloc(value.length); value.copy(bytes); return bytes; };
 const spki = key => key.export({ format: 'der', type: 'spki' });
 const nativeKeyEquals = KeyObject.prototype.equals;
-const copy = value => decode(encode(value));
+const copy = value => decode(encodeBounded(value));
 const text = value => typeof value === 'string' && value.length > 0;
 const integer = value => Number.isSafeInteger(value) && value >= 0;
 const coseLabel = value => Number.isSafeInteger(value) || typeof value === 'bigint' || typeof value === 'string';

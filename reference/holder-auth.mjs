@@ -1,5 +1,5 @@
 import { verify, X509Certificate } from 'node:crypto';
-import { Tag, boundedCborView, decode, embedded, encode, get } from './cbor.mjs';
+import { Tag, boundedCborView, decode, embedded, encode, encodeBounded, get } from './cbor.mjs';
 import { BASE_PROFILE, SIGNING_DOCTYPE, SIGNING_NAMESPACE, isLegacyClassicalProfile,
   verifyIssuerSigned, verifySignedDocument } from './base.mjs';
 import { requireThat, validationFailure } from './errors.mjs';
@@ -116,12 +116,12 @@ export function verifyPresentedSignedDocument(document, signature, credential,
     retainedDevice = nativeUint8Copy(deviceView);
     retainedTranscript = nativeUint8Copy(transcriptView);
     // Retain mutable policy inputs before any later caller-defined getter can alter them.
-    const requiredProtectedHeaders = decode(encode(options.requiredProtectedHeaders ?? new Map()));
+    const requiredProtectedHeaders = decode(encodeBounded(options.requiredProtectedHeaders ?? new Map()));
     const certificate = nativeUint8Copy(options.certificate);
     const configuredAnchor = options.trustAnchorCertificate;
     const trustAnchorCertificate = configuredAnchor === undefined ? undefined : nativeUint8Copy(configuredAnchor);
     const configuredStatus = options.statusEvidence;
-    const statusEvidence = configuredStatus === undefined ? undefined : decode(encode(configuredStatus));
+    const statusEvidence = configuredStatus === undefined ? undefined : decode(encodeBounded(configuredStatus));
     const { issuerKey, docType, namespace, profileID, documentKeyMode,
       authorizeIssuer, resolveStatus, stateTime, knowledgeTime, allowLegacyClassical } = options;
     selectedOptions = { issuerKey, certificate, docType, namespace, profileID,
