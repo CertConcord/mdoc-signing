@@ -121,7 +121,39 @@ function encodeValue(v, depth, maxBytes, budget) {
   }
   return Buffer.concat(parts, length);
 }
-export const encode = (value, depth = 0) => encodeValue(value, depth, Infinity);
+export function encode(v, depth = 0) {
+  requireThat(depth < 32, 'CBOR_DEPTH');
+  const e = (x) => encode(x, depth + 1);
+  if (v === null) return Buffer.from([246]);
+  if (typeof v === 'boolean') return Buffer.from([v ? 245 : 244]);
+  if (typeof v === 'number') requireThat(Number.isSafeInteger(v), 'CBOR_INTEGER');
+  if (typeof v === 'number' || typeof v === 'bigint')
+    return BigInt(v) >= 0n ? head(0, v) : head(1, -1n - BigInt(v));
+  if (v instanceof Tag) return Buffer.concat([head(6, v.tag), e(v.value)]);
+  if (types.isUint8Array(v)) {
+    const bytes = nativeUint8Copy(v);
+    return Buffer.concat([head(2, bytes.length), bytes]);
+  }
+  if (typeof v === 'string') {
+    const b = Buffer.from(v);
+    requireThat(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(b) === v, 'CBOR_TEXT');
+    return Buffer.concat([head(3, b.length), b]);
+  }
+  if (Array.isArray(v)) return Buffer.concat([head(4, v.length), ...v.map(e)]);
+  const nativeMap = types.isMap(v);
+  requireThat(nativeMap || (v && [Object.prototype, null].includes(Object.getPrototypeOf(v))), 'CBOR_TYPE');
+  const entries = [];
+  // Capture each key and value before advancing an iterator that reuses its pair.
+  for (const [k, x] of nativeMap ? v.entries() : Object.entries(v)) {
+    requireThat(typeof k === 'string' || Number.isSafeInteger(k) || typeof k === 'bigint', 'CBOR_MAP_KEY');
+    entries.push([e(k), x]);
+  }
+  // RFC 8949 section 4.2.1 core deterministic order, not legacy length-first order.
+  entries.sort((a, b) => Buffer.compare(a[0], b[0]));
+  for (let i = 1; i < entries.length; i++)
+    requireThat(!entries[i - 1][0].equals(entries[i][0]), 'CBOR_DUPLICATE');
+  return Buffer.concat([head(5, entries.length), ...entries.flatMap(([k, x]) => [k, e(x)])]);
+}
 export function encodeBounded(value, maxBytes = DEFAULT_CBOR_MAX_BYTES) {
   requireThat(Number.isSafeInteger(maxBytes) && maxBytes >= 0, 'CBOR_SIZE');
   return encodeValue(value, 0, maxBytes, { items: 100000 });
