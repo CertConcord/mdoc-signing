@@ -93,7 +93,7 @@ function uniqueJson(bytes) {
 
 // This synchronous single-token verifier selects mathematics and historical
 // coverage. Its caller selects the URI, credential and admitted issuer key.
-export function verifyPqStatusToken(request, { selectedURI } = {}) {
+export function verifyPqStatusToken(request, { selectedURI, selectedAudience } = {}) {
   try {
     const { evidence, reference, certificate, stateTime, knowledgeTime, statusAlgorithm } = request;
     if (evidence === undefined || evidence === null) return decision('MISSING');
@@ -113,7 +113,8 @@ export function verifyPqStatusToken(request, { selectedURI } = {}) {
     insist(parts.length === 3);
     const header = uniqueJson(base64url(parts[0]));
     insist(object(header) && header.alg === 'ML-DSA-65' &&
-      header.typ === 'statuslist+jwt' && !Object.hasOwn(header, 'crit'));
+      header.typ === 'statuslist+jwt' && !Object.hasOwn(header, 'crit') &&
+      !Object.hasOwn(header, 'b64'));
     const signature = base64url(parts[2]);
     insist(signature.length === 3309);
     const key = new X509Certificate(nativeUint8Copy(certificateView)).publicKey;
@@ -124,6 +125,16 @@ export function verifyPqStatusToken(request, { selectedURI } = {}) {
       safeTime(claims.iat) && safeTime(claims.exp) && claims.exp > claims.iat &&
       claims.exp - claims.iat <= 300 && claims.iat <= knowledgeTime &&
       safeTime(claims.ttl) && claims.ttl > 0 && claims.ttl <= 300);
+    if (Object.hasOwn(claims, 'aud')) {
+      const audience = claims.aud;
+      insist(typeof selectedAudience === 'string' && selectedAudience.length > 0 &&
+        (typeof audience === 'string' ? audience === selectedAudience :
+          Array.isArray(audience) && audience.length > 0 &&
+          audience.every(value => typeof value === 'string') &&
+          audience.includes(selectedAudience)));
+    }
+    if (Object.hasOwn(claims, 'nbf'))
+      insist(safeTime(claims.nbf) && claims.nbf <= knowledgeTime);
     if (knowledgeTime >= claims.exp || knowledgeTime - claims.iat >= claims.ttl)
       return decision('STALE');
     insist(object(claims.status_list) && claims.status_list.bits === 1);

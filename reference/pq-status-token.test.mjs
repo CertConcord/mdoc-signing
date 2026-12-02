@@ -70,7 +70,8 @@ for (const entry of selectedTokens.cases) test(`signed selected status token: ${
     stateTime: entry.stateTime ?? selectedTokens.stateTime,
     knowledgeTime: entry.knowledgeTime ?? selectedTokens.knowledgeTime,
     statusAlgorithm: 'ML-DSA-65',
-  }, { selectedURI: selectedTokens.selectedURI });
+  }, { selectedURI: selectedTokens.selectedURI,
+    selectedAudience: entry.selectedAudience });
   assert.equal(actual.status, entry.status);
   assert.deepEqual({ overall: actual.overall,
     ...(actual.status === 'GOOD' ? {} : { reason: 'MDOC_STATUS_' + actual.status }) },
@@ -91,7 +92,8 @@ for (const entry of selectedTokens.cases) test(`signed selected status token: ${
       context.issuer === base.issuerURI && context.purpose === 'DOCUMENT_SIGN' &&
       context.statusAlgorithm === 'ML-DSA-65' ? 'VALID' : 'INVALID' }),
     resolveStatus: context => verifyPqStatusToken(context,
-      { selectedURI: selectedTokens.selectedURI }),
+      { selectedURI: selectedTokens.selectedURI,
+        selectedAudience: entry.selectedAudience }),
   };
   for (const complete of [
     evaluateSignedDocument(bytes(base.document), bytes(base.signature),

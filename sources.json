@@ -18,6 +18,14 @@
       "license": "IETF Trust"
     },
     {
+      "id": "rfc7797",
+      "url": "https://www.rfc-editor.org/rfc/rfc7797.txt",
+      "sha256": "5bbed0e2df28126e147f79dde99058fd1ca18977b7f9f0e5e75626d8efa31138",
+      "bytes": 23108,
+      "retrievedAt": "2026-12-02",
+      "license": "IETF Trust"
+    },
+    {
       "id": "rfc8949",
       "url": "https://www.rfc-editor.org/rfc/rfc8949.txt",
       "sha256": "f1164a5b31a39350ad46abe29b83575eb933ca6c45366989c118b6b1058a214a",
@@ -120,6 +128,7 @@
   ],
   "reviewScope": [
     "RFC 7515 section 4 and RFC 7519 section 4 duplicate member rejection option",
+    "RFC 7797 sections 3 and 7 encoded-payload JWT selection",
     "RFC 8949 section 4.2.1 core deterministic encoded-key byte ordering",
     "RFC 9053 section 7.1.1 EC2 P-256 coordinate CBOR types",
     "ISO catalog metadata",
