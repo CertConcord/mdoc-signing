@@ -8,9 +8,9 @@ import { verifyHolderAuthentication } from './holder-auth.mjs';
 import { coseJWK, decode, get, unembed } from './cbor.mjs';
 
 const vectors = JSON.parse(readFileSync(new URL('../vectors/pqc-base.json', import.meta.url)));
-const root = new X509Certificate(Buffer.from(vectors.trust.rootCertificate, 'hex'));
+const historicalStatusVectors = JSON.parse(readFileSync(new URL('../vectors/pqc-status-history.json', import.meta.url)));
 const outcomes = { GOOD: 'VALID', REVOKED: 'INVALID', INVALID: 'INVALID',
-  STALE: 'INDETERMINATE', MISSING: 'INDETERMINATE' };
+  STALE: 'INDETERMINATE', MISSING: 'INDETERMINATE', UNKNOWN: 'INDETERMINATE' };
 const result = (status, algorithm) => ({ status, overall: outcomes[status], ...(algorithm ? { algorithm } : {}) });
 const throwingResult = field => {
   const decision = { status: 'GOOD', overall: 'VALID', algorithm: 'ML-DSA-65' };
@@ -19,12 +19,12 @@ const throwingResult = field => {
   } });
   return decision;
 };
-function selectedStatusDecision(policy) {
+function selectedStatusDecision(policy, trust) {
   if (policy === 'classic-status-claim') return () => result('GOOD', 'ES256');
   if (policy === 'array-status-good-no-algorithm') return () => ({ status: ['GOOD'], overall: 'VALID' });
   if (policy === 'throwing-status-result-status') return () => throwingResult('status');
   if (policy === 'throwing-status-result-then') return () => throwingResult('then');
-  return statusDecision;
+  return request => statusDecision(request, trust);
 }
 const bytes = hex => Buffer.from(hex, 'hex');
 const parse = part => {
@@ -32,7 +32,7 @@ const parse = part => {
   assert.equal(value.toString('base64url'), part);
   return value;
 };
-function statusDecision({ evidence, reference, certificate, knowledgeTime, statusAlgorithm }) {
+function statusDecision({ evidence, reference, certificate, stateTime, knowledgeTime, statusAlgorithm }, trust) {
   if (!evidence) return result('MISSING');
   try {
     const parts = evidence.split('.'); assert.equal(parts.length, 3);
@@ -42,7 +42,7 @@ function statusDecision({ evidence, reference, certificate, knowledgeTime, statu
     assert(verify(null, Buffer.from(parts[0] + '.' + parts[1]),
       new X509Certificate(certificate).publicKey, parse(parts[2])));
     const claims = JSON.parse(parse(parts[1]));
-    assert.equal(reference.uri, vectors.trust.statusURI);
+    assert.equal(reference.uri, trust.statusURI);
     assert.equal(claims.iss, reference.uri); assert.equal(claims.sub, reference.uri);
     assert(Number.isSafeInteger(claims.iat) && Number.isSafeInteger(claims.exp) &&
       claims.exp > claims.iat && claims.exp - claims.iat <= 300 && claims.iat <= knowledgeTime);
@@ -51,14 +51,16 @@ function statusDecision({ evidence, reference, certificate, knowledgeTime, statu
     assert.equal(claims.status_list.bits, 1);
     const bits = inflateSync(parse(claims.status_list.lst), { maxOutputLength: 1048576 });
     assert(reference.idx >= 0 && reference.idx < bits.length * 8);
+    if (stateTime < claims.iat || stateTime >= claims.exp) return result('UNKNOWN');
     return result(bits[reference.idx >> 3] & (1 << (reference.idx & 7)) ? 'REVOKED' : 'GOOD', header.alg);
   } catch { return result('INVALID'); }
 }
-function parameters(vector) {
+function parameters(vector, trust = vectors.trust) {
   const certificate = bytes(vector.certificate);
+  const root = new X509Certificate(bytes(trust.rootCertificate));
   return { certificate, issuerKey: new X509Certificate(certificate).publicKey,
     trustAnchorCertificate: vector.trustAnchorCertificate === null ? undefined :
-      bytes(vector.trustAnchorCertificate ?? vectors.trust.rootCertificate),
+      bytes(vector.trustAnchorCertificate ?? trust.rootCertificate),
     profileID: vector.profileID, documentKeyMode: vector.documentKeyMode,
     stateTime: vector.stateTime, knowledgeTime: vector.knowledgeTime, statusEvidence: vector.statusEvidence,
     authorizeIssuer: context => {
@@ -68,11 +70,11 @@ function parameters(vector) {
         leaf.publicKey.asymmetricKeyType === 'ml-dsa-65' && !leaf.ca &&
         leaf.verify(root.publicKey) && leaf.issuer === root.subject &&
         leaf.keyUsage.includes('1.0.18013.5.1.2') &&
-        context.issuer === vectors.trust.issuer && context.purpose === 'DOCUMENT_SIGN' &&
+        context.issuer === trust.issuer && context.purpose === 'DOCUMENT_SIGN' &&
         context.statusAlgorithm === 'ML-DSA-65' && context.profileID === BASE_PROFILE;
       return { overall: admitted ? 'VALID' : 'INVALID' };
     },
-    resolveStatus: selectedStatusDecision(vector.policy),
+    resolveStatus: selectedStatusDecision(vector.policy, trust),
   };
 }
 for (const entry of vectors.cases) test('serialized complete PQ profile: ' + entry.id, () => {
@@ -88,6 +90,15 @@ for (const entry of vectors.cases) test('serialized complete PQ profile: ' + ent
     bytes(vector.credential), parameters(vector));
   assert.deepEqual({ overall: actual.overall, ...(actual.reason ? { reason: actual.reason } : {}) }, entry.expected);
 });
+
+for (const entry of historicalStatusVectors.cases.slice(0, 2))
+  test('complete PQ profile adapter historical window: ' + entry.id, () => {
+    const vector = { ...historicalStatusVectors.base, ...entry };
+    const actual = evaluateSignedDocument(bytes(vector.document), bytes(vector.signature),
+      bytes(vector.credential), parameters(vector, historicalStatusVectors.trust));
+    assert.deepEqual({ overall: actual.overall,
+      ...(actual.reason ? { reason: actual.reason } : {}) }, entry.expected);
+  });
 
 test('complete PQ path binds issuer, holder, status and detached document proof', () => {
   const vector = vectors.base, options = parameters(vector), credential = bytes(vector.credential);

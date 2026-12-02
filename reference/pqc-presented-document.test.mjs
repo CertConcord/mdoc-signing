@@ -8,6 +8,7 @@ import { decode } from './cbor.mjs';
 import { evaluatePresentedSignedDocument, verifyPresentedSignedDocument } from './holder-auth.mjs';
 
 const vectors = JSON.parse(readFileSync(new URL('../vectors/pqc-presented-document.json', import.meta.url)));
+const historicalStatusVectors = JSON.parse(readFileSync(new URL('../vectors/pqc-status-history.json', import.meta.url)));
 const base = vectors.base;
 const bytes = hex => Buffer.from(hex, 'hex');
 const parse = value => {
@@ -61,6 +62,8 @@ function options(item) {
         const list = inflateSync(parse(claims.status_list.lst), { maxOutputLength: 1048576 });
         assert(Number.isSafeInteger(request.reference.idx) && request.reference.idx >= 0 &&
           request.reference.idx < list.length * 8);
+        if (request.stateTime < claims.iat || request.stateTime >= claims.exp)
+          return { status: 'UNKNOWN', overall: 'INDETERMINATE' };
         const revoked = Boolean(list[request.reference.idx >> 3] & (1 << (request.reference.idx & 7)));
         return { status: revoked ? 'REVOKED' : 'GOOD', overall: revoked ? 'INVALID' : 'VALID', algorithm: header.alg };
       } catch { return { status: 'INVALID', overall: 'INVALID' }; }
@@ -79,6 +82,23 @@ for (const entry of vectors.cases) test('serialized presented PQ chain: ' + entr
   const result = evaluate(item);
   assert.deepEqual({ overall: result.overall,
     ...(result.reason ? { reason: result.reason } : {}) }, entry.expected);
+});
+
+for (const entry of historicalStatusVectors.cases) test('signed PQ status time window: ' + entry.id, () => {
+  const item = { ...historicalStatusVectors.base, ...entry };
+  const parts = item.statusEvidence.split('.');
+  const claims = JSON.parse(parse(parts[1]));
+  const certificate = new X509Certificate(bytes(item.certificate));
+  assert(verify(null, Buffer.from(parts[0] + '.' + parts[1]),
+    certificate.publicKey, parse(parts[2])));
+  assert.equal(item.knowledgeTime, claims.iat);
+  assert.equal(item.stateTime >= claims.iat && item.stateTime < claims.exp,
+    entry.expected.overall === 'VALID');
+  for (const result of [evaluate(item), evaluateSignedDocument(bytes(item.document),
+    bytes(item.signature), bytes(item.credential), options(item))]) {
+    assert.deepEqual({ overall: result.overall,
+      ...(result.reason ? { reason: result.reason } : {}) }, entry.expected);
+  }
 });
 
 for (const kind of ['non-enumerable own', 'prototype getter']) {
