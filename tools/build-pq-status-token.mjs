@@ -108,6 +108,11 @@ const cases = [
     status: 'STALE', nativeMath: true },
 ];
 const valid = cases[0].evidence;
+cases.push({ id: 'pq-status-token-non-exact-certificate',
+  evidence: valid, certificateSuffix: '00',
+  expected: invalid,
+  completeExpected: { overall: 'INVALID', reason: 'MDOC_CERTIFICATE_ENCODING' },
+  status: 'INVALID', nativeMath: true });
 const signature = Buffer.from(valid.split('.')[2], 'base64url');
 signature[0] ^= 1;
 cases.push({ id: 'pq-status-token-damaged-signature',

@@ -65,8 +65,10 @@ for (const entry of selectedTokens.cases) test(`signed selected status token: ${
   assert.equal(parts.length, 3);
   assert.equal(verify(null, Buffer.from(parts[0] + '.' + parts[1]),
     selectedLeaf.publicKey, Buffer.from(parts[2], 'base64url')), entry.nativeMath);
+  const certificate = entry.certificateSuffix ?
+    Buffer.concat([selectedCertificate, bytes(entry.certificateSuffix)]) : selectedCertificate;
   const actual = verifyPqStatusToken({ evidence: entry.evidence,
-    reference: selectedTokens.reference, certificate: selectedCertificate,
+    reference: selectedTokens.reference, certificate,
     stateTime: entry.stateTime ?? selectedTokens.stateTime,
     knowledgeTime: entry.knowledgeTime ?? selectedTokens.knowledgeTime,
     statusAlgorithm: 'ML-DSA-65',
@@ -78,7 +80,7 @@ for (const entry of selectedTokens.cases) test(`signed selected status token: ${
   entry.expected);
   const base = selectedTokens.base;
   const options = {
-    certificate: selectedCertificate, issuerKey: selectedLeaf.publicKey,
+    certificate, issuerKey: selectedLeaf.publicKey,
     trustAnchorCertificate: bytes(selectedTokens.rootCertificate),
     profileID: base.profileID, documentKeyMode: base.documentKeyMode,
     stateTime: entry.stateTime ?? selectedTokens.stateTime,
@@ -102,7 +104,8 @@ for (const entry of selectedTokens.cases) test(`signed selected status token: ${
       bytes(base.credential), bytes(base.deviceSigned),
       bytes(base.sessionTranscript), options),
   ]) assert.deepEqual({ overall: complete.overall,
-    ...(complete.reason ? { reason: complete.reason } : {}) }, entry.expected);
+    ...(complete.reason ? { reason: complete.reason } : {}) },
+  entry.completeExpected ?? entry.expected);
 });
 
 test('selected status index is captured once before token verification', () => {
@@ -120,4 +123,37 @@ test('selected status index is captured once before token verification', () => {
   }, { selectedURI: selectedTokens.selectedURI });
   assert.deepEqual(actual, { status: 'GOOD', overall: 'VALID', algorithm: 'ML-DSA-65' });
   assert.equal(reads, 1);
+});
+
+test('selected PQ status certificate is an exact DER byte string', () => {
+  const appended = Buffer.concat([selectedCertificate, Buffer.from([0])]);
+  const evidence = selectedTokens.cases.find(entry =>
+    entry.id === 'pq-status-token-selected-good').evidence;
+  const request = certificate => ({ evidence, certificate,
+    reference: selectedTokens.reference, stateTime: selectedTokens.stateTime,
+    knowledgeTime: selectedTokens.knowledgeTime, statusAlgorithm: 'ML-DSA-65' });
+  const selected = certificate => verifyPqStatusToken(request(certificate),
+    { selectedURI: selectedTokens.selectedURI });
+  assert.equal(selected(selectedCertificate).status, 'GOOD');
+  assert.equal(selected(appended).status, 'INVALID');
+
+  const base = selectedTokens.base;
+  const options = certificate => ({ certificate, issuerKey: selectedLeaf.publicKey,
+    trustAnchorCertificate: bytes(selectedTokens.rootCertificate),
+    profileID: base.profileID, documentKeyMode: base.documentKeyMode,
+    stateTime: selectedTokens.stateTime,
+    knowledgeTime: selectedTokens.knowledgeTime, statusEvidence: evidence,
+    authorizeIssuer: () => ({ overall: 'VALID' }),
+    resolveStatus: context => verifyPqStatusToken(context,
+      { selectedURI: selectedTokens.selectedURI }) });
+  const document = certificate => evaluateSignedDocument(bytes(base.document),
+    bytes(base.signature), bytes(base.credential), options(certificate));
+  const presentation = certificate => evaluatePresentedSignedDocument(bytes(base.document),
+    bytes(base.signature), bytes(base.credential), bytes(base.deviceSigned),
+    bytes(base.sessionTranscript), options(certificate));
+  assert.equal(document(selectedCertificate).overall, 'VALID');
+  assert.equal(presentation(selectedCertificate).overall, 'VALID');
+  for (const complete of [document(appended), presentation(appended)])
+    assert.deepEqual({ overall: complete.overall, reason: complete.reason },
+      { overall: 'INVALID', reason: 'MDOC_CERTIFICATE_ENCODING' });
 });
