@@ -265,6 +265,9 @@ export function verifySigningCredential(credential, {
     credentialID: ownedBytes(claims.get('credential_id')) }, 'MDOC_ISSUER_AUTHORIZATION');
   requireThat(authorization.overall === 'VALID', 'MDOC_ISSUER_AUTHORIZATION', authorization.overall);
   const decision = externalDecision(resolveStatus, { ...common, reference: { uri: reference.get('uri'), idx: reference.get('idx') }, credentialID: ownedBytes(claims.get('credential_id')), certificate: ownedBytes(validated.certificateBytes),
+    ...(pqPath ? { documentPublicKey: ownedBytes(keyBytes),
+      holderPublicKey: ownedBytes(holderKeyBytes) } : {}),
+    ...(pqPath ? { certificateChain: pqPath.path.map(ownedBytes) } : {}),
     ...(pqPath ? { trustAnchorCertificate: ownedBytes(pqPath.trustAnchorCertificate) } : {}),
     evidence: retainedStatusEvidence }, 'MDOC_STATUS');
   const outcomes = { GOOD: 'VALID', REVOKED: 'INVALID', INVALID: 'INVALID', STALE: 'INDETERMINATE', MISSING: 'INDETERMINATE', UNKNOWN: 'INDETERMINATE', CONFLICTING: 'INDETERMINATE', UNSUPPORTED: 'UNSUPPORTED' };

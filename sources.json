@@ -77,6 +77,14 @@
       "retrievedAt": "2026-11-29"
     },
     {
+      "id": "rfc5280",
+      "url": "https://www.rfc-editor.org/rfc/rfc5280.txt",
+      "sha256": "a2f2628c0a83b873fc4786abd921f9b2c02395954b655d190bf16b831633345d",
+      "bytes": 352580,
+      "retrievedAt": "2026-12-02",
+      "license": "IETF Trust"
+    },
+    {
       "id": "rfc9881",
       "url": "https://www.rfc-editor.org/rfc/rfc9881.txt",
       "sha256": "20ae3b519bc69e32989fa6e625ab8746453eddf457e20ddbfd79d841a44237a2",
