@@ -61,13 +61,11 @@ export function encode(v, depth = 0) {
     return Buffer.concat([head(3, b.length), b]);
   }
   if (Array.isArray(v)) return Buffer.concat([head(4, v.length), ...v.map(e)]);
-  requireThat(
-    v instanceof Map || (v && [Object.prototype, null].includes(Object.getPrototypeOf(v))),
-    'CBOR_TYPE',
-  );
+  const nativeMap = types.isMap(v);
+  requireThat(nativeMap || (v && [Object.prototype, null].includes(Object.getPrototypeOf(v))), 'CBOR_TYPE');
   const entries = [];
   // Capture each key and value before advancing an iterator that reuses its pair.
-  for (const [k, x] of v instanceof Map ? v.entries() : Object.entries(v)) {
+  for (const [k, x] of nativeMap ? v.entries() : Object.entries(v)) {
     requireThat(typeof k === 'string' || Number.isSafeInteger(k) || typeof k === 'bigint', 'CBOR_MAP_KEY');
     entries.push([e(k), x]);
   }
@@ -145,7 +143,7 @@ export function decode(
   return allowTrailing ? { value: result, bytesRead: p } : result;
 }
 export function get(map, key) {
-  requireThat(map instanceof Map && map.has(key), 'CBOR_FIELD_' + key);
+  requireThat(types.isMap(map) && map.has(key), 'CBOR_FIELD_' + key);
   return map.get(key);
 }
 export function unembed(value) {

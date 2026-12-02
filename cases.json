@@ -969,6 +969,25 @@
       "reason": "CBOR_DUPLICATE",
       "vector": "vectors/cbor-map-iterator.json",
       "scope": "Repeated selected map labels remain invalid after each iterator pair is captured."
+    },
+    {
+      "id": "cbor-native-map-foreign-text-order",
+      "overall": "VALID",
+      "vector": "vectors/cbor-native-map.json",
+      "scope": "A genuine Map from another Node.js context encodes with the same selected key order."
+    },
+    {
+      "id": "cbor-native-map-foreign-nested",
+      "overall": "VALID",
+      "vector": "vectors/cbor-native-map.json",
+      "scope": "A nested genuine Map from another Node.js context encodes recursively."
+    },
+    {
+      "id": "cbor-native-map-prototype-spoof",
+      "overall": "INVALID",
+      "reason": "CBOR_TYPE",
+      "vector": "vectors/cbor-native-map.json",
+      "scope": "An object inheriting Map.prototype without native Map storage is not an encodable Map."
     }
   ]
 }
