@@ -1192,6 +1192,19 @@
       "reason": "CBOR_ITEM_BUDGET",
       "vector": "vectors/status-evidence-preflight.json",
       "scope": "The first over-budget Map pair is not destructured before rejection."
+    },
+    {
+      "id": "status-evidence-preflight-promoted-record-key",
+      "overall": "VALID",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "A previously hidden own key promoted before its turn encodes with ordinary Object.entries bytes."
+    },
+    {
+      "id": "status-evidence-preflight-promoted-record-over-budget",
+      "overall": "INVALID",
+      "reason": "CBOR_ITEM_BUDGET",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "A promoted key beyond the admitted item count is rejected before its value is read."
     }
   ]
 }

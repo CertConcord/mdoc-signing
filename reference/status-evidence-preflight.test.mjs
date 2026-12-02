@@ -42,6 +42,8 @@ test('bounded encoder preserves exact small CBOR bytes and rejects aggregate ove
     'status-evidence-preflight-deleted-record-key',
     'status-evidence-preflight-proxy-array-length',
     'status-evidence-preflight-map-extra-pair',
+    'status-evidence-preflight-promoted-record-key',
+    'status-evidence-preflight-promoted-record-over-budget',
   ]);
   const values = ['a', [1, 2, 3], new Map([['a', 1], ['b', 2]])];
   for (const value of values) {
@@ -222,4 +224,42 @@ test('over-budget Map entries do not read the extra pair', () => {
   };
   assert.throws(() => encodeBounded(source), { code: row.expected.reason });
   assert.equal(extraPairReads, row.expected.extraPairReads);
+});
+
+test('bounded records include an initially hidden key promoted before its turn', () => {
+  const row = cases['status-evidence-preflight-promoted-record-key'];
+  const record = () => {
+    const input = {};
+    Object.defineProperty(input, row.firstKey, { enumerable: true, get() {
+      Object.defineProperty(input, row.hiddenKey, { enumerable: true, configurable: true,
+        value: row.hiddenValue });
+      return row.firstValue;
+    } });
+    Object.defineProperty(input, row.hiddenKey, { enumerable: false, configurable: true,
+      value: row.hiddenValue });
+    return input;
+  };
+  const original = encode(record());
+  assert.equal(original.toString('hex'), row.expected.encodedHex);
+  assert.deepEqual(encodeBounded(record(), original.length), original);
+});
+
+test('a promoted key past the record budget is rejected before its value read', () => {
+  const row = cases['status-evidence-preflight-promoted-record-over-budget'];
+  const visible = Array.from({ length: row.initiallyEnumerable }, (_, i) => `key-${i}`);
+  const hidden = 'hidden';
+  let promoted = false, hiddenValueReads = 0;
+  const record = new Proxy({}, {
+    ownKeys: () => [...visible, hidden],
+    getOwnPropertyDescriptor: (target, key) => ({ configurable: true,
+      enumerable: key === hidden ? promoted : true }),
+    get: (target, key) => {
+      if (key === visible[0]) promoted = true;
+      if (key === hidden) hiddenValueReads++;
+      return null;
+    },
+  });
+  assert.throws(() => encodeBounded(record), { code: row.expected.reason });
+  assert.equal(promoted, true);
+  assert.equal(hiddenValueReads, row.expected.hiddenValueReads);
 });

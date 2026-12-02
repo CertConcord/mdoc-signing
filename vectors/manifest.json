@@ -31,6 +31,6 @@
     "vectors/pqc-intermediate-parameter-set.json": "81d988345a96ca91700f23b0937874bc104109d4d256b43a7290855212cf9863",
     "vectors/pqc-holder-parameter-set.json": "3b477821486158826675b91aceae15552d01faf342cdac6036d33999ef9f7414",
     "vectors/pqc-presented-document.json": "0878dc70acaeddc628d9a1776548b2138e1477945dae3bee1f55ae934752b5f0",
-    "vectors/status-evidence-preflight.json": "a8dce5830a5cdb1b3be5581b5e623923b84e2132a0e0c39620819da214a38c65"
+    "vectors/status-evidence-preflight.json": "ece5ad0144087efe6697d7ce8f0e678249b40e19cb1f819a16f94618fed076cb"
   }
 }

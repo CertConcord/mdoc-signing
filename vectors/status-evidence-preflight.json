@@ -83,6 +83,21 @@
       "kind": "map-extra-pair",
       "offeredEntries": 50000,
       "expected": { "overall": "INVALID", "reason": "CBOR_ITEM_BUDGET", "extraPairReads": 0 }
+    },
+    {
+      "id": "status-evidence-preflight-promoted-record-key",
+      "kind": "promoted-record-key",
+      "firstKey": "a",
+      "hiddenKey": "b",
+      "firstValue": 1,
+      "hiddenValue": 2,
+      "expected": { "overall": "VALID", "encodedHex": "a2616101616202" }
+    },
+    {
+      "id": "status-evidence-preflight-promoted-record-over-budget",
+      "kind": "promoted-record-over-budget",
+      "initiallyEnumerable": 49999,
+      "expected": { "overall": "INVALID", "reason": "CBOR_ITEM_BUDGET", "hiddenValueReads": 0 }
     }
   ]
 }

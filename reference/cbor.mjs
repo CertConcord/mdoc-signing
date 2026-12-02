@@ -102,11 +102,19 @@ function encodeValue(v, depth, maxBytes, budget) {
   let keyBytes = 0;
   const entryLimit = budget ? Math.floor(budget.items / 2) : Infinity;
   // For plain records, check the key count before invoking any value getters.
-  const keys = nativeMap ? undefined : Object.keys(v);
-  if (keys) requireThat(keys.length <= entryLimit, 'CBOR_ITEM_BUDGET');
-  const pairs = nativeMap ? v.entries() : (function* () {
+  const keys = nativeMap ? undefined : Reflect.ownKeys(v).filter(key => typeof key === 'string');
+  if (keys) {
+    let initiallyEnumerable = 0;
     for (const key of keys)
-      if (Object.prototype.propertyIsEnumerable.call(v, key)) yield [key, v[key]];
+      if (Object.prototype.propertyIsEnumerable.call(v, key)) initiallyEnumerable++;
+    requireThat(initiallyEnumerable <= entryLimit, 'CBOR_ITEM_BUDGET');
+  }
+  const pairs = nativeMap ? v.entries() : (function* () {
+    for (const key of keys) {
+      if (!Object.prototype.propertyIsEnumerable.call(v, key)) continue;
+      requireThat(entries.length < entryLimit, 'CBOR_ITEM_BUDGET');
+      yield [key, v[key]];
+    }
   })();
   // Capture each key and value before advancing an iterator that reuses its pair.
   for (const pair of pairs) {
