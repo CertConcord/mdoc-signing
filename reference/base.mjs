@@ -73,6 +73,9 @@ function verifyPqcCertificatePath(chain, trustAnchorCertificate, at) {
       child.verify(parent.publicKey) && child.validFromDate.getTime() / 1000 <= at &&
       at < child.validToDate.getTime() / 1000 && (i === 0 ? !child.ca : child.ca), 'MDOC_PQC_TRUST_PATH');
   }
+  const issuerKey = spki(certificates[0].publicKey);
+  requireThat([root, ...certificates.slice(1)].every(ca =>
+    !same(issuerKey, spki(ca.publicKey))), 'MDOC_KEY_ROLE_COLLISION');
   return { trustAnchorCertificate: ownedBytes(root.raw), path: certificates.map(value => ownedBytes(value.raw)) };
 }
 function issuerAuth(value) {
