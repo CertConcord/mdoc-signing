@@ -8,6 +8,7 @@ import { evaluatePresentedSignedDocument } from './holder-auth.mjs';
 import { verifyPqStatusToken } from './pq-status-token.mjs';
 
 const vectors = JSON.parse(readFileSync(new URL('../vectors/pqc-shared-intermediate-status.json', import.meta.url)));
+const rootDirectVectors = JSON.parse(readFileSync(new URL('../vectors/pqc-external-status-issuer.json', import.meta.url)));
 const bytes = value => Buffer.from(value, 'hex');
 const root = new X509Certificate(bytes(vectors.base.trustAnchorCertificate));
 const intermediate = new X509Certificate(bytes(vectors.base.intermediateCertificate));
@@ -34,6 +35,13 @@ test('the selected intermediate directly certifies separate PQ document and stat
   assert(aliasCert.verify(root.publicKey));
   assert(documentLeaf.verify(aliasCert.publicKey));
   assert(statusLeaf.verify(aliasCert.publicKey));
+  const rootKeyReuse = vectors.cases.find(value =>
+    value.id === 'root-direct-ca-key-as-status-key');
+  const reusedRootKeyStatus = new X509Certificate(bytes(rootKeyReuse.statusCertificate));
+  assert(!reusedRootKeyStatus.ca && reusedRootKeyStatus.verify(root.publicKey));
+  assert(!reusedRootKeyStatus.raw.equals(root.raw));
+  assert(reusedRootKeyStatus.publicKey.export({ type: 'spki', format: 'der' }).equals(
+    root.publicKey.export({ type: 'spki', format: 'der' })));
 });
 
 function options(vector) {
@@ -139,4 +147,72 @@ test('a direct status call cannot invent the authenticated document chain', () =
   assert.deepEqual(verifyPqStatusToken(request,
     { selectedURI: vectors.trust.statusURI, externalStatusIssuer }),
   { status: 'INVALID', overall: 'INVALID' });
+});
+
+test('missing status does not read optional external-mode request fields', () => {
+  const base = vectors.base;
+  const request = {
+    evidence: undefined,
+    reference: { uri: vectors.trust.statusURI, idx: 1 },
+    certificate: bytes(base.certificate),
+    trustAnchorCertificate: bytes(base.trustAnchorCertificate),
+    stateTime: base.stateTime, knowledgeTime: base.knowledgeTime,
+    statusAlgorithm: 'ML-DSA-65',
+  };
+  for (const field of ['certificateChain', 'documentPublicKey', 'holderPublicKey'])
+    Object.defineProperty(request, field, { get() {
+      throw new Error('Unused field: ' + field);
+    } });
+  assert.deepEqual(verifyPqStatusToken(request, {
+    selectedURI: vectors.trust.statusURI,
+    externalStatusIssuer: { identity: vectors.trust.statusIssuer },
+  }), { status: 'MISSING', overall: 'INDETERMINATE' });
+});
+
+test('default status does not read external-mode request fields', () => {
+  const base = vectors.base;
+  const status = vectors.cases.find(value =>
+    value.id === 'shared-intermediate-default-status');
+  const request = {
+    evidence: status.statusEvidence,
+    reference: { uri: vectors.trust.statusURI, idx: 1 },
+    certificate: bytes(base.certificate),
+    stateTime: base.stateTime, knowledgeTime: base.knowledgeTime,
+    statusAlgorithm: 'ML-DSA-65',
+  };
+  for (const field of ['certificateChain', 'documentPublicKey', 'holderPublicKey'])
+    Object.defineProperty(request, field, { get() {
+      throw new Error('Unused field: ' + field);
+    } });
+  assert.deepEqual(verifyPqStatusToken(request,
+    { selectedURI: vectors.trust.statusURI }),
+  { status: 'GOOD', overall: 'VALID', algorithm: 'ML-DSA-65' });
+});
+
+test('direct-root status reads role keys but not the shared-intermediate chain', () => {
+  const base = rootDirectVectors.base;
+  const trust = rootDirectVectors.trust;
+  let documentReads = 0, holderReads = 0;
+  const request = {
+    evidence: base.statusEvidence,
+    reference: { uri: trust.statusURI, idx: 1 },
+    certificate: bytes(base.certificate), issuer: trust.issuer,
+    trustAnchorCertificate: bytes(base.trustAnchorCertificate),
+    stateTime: base.stateTime, knowledgeTime: base.knowledgeTime,
+    statusAlgorithm: 'ML-DSA-65',
+    get documentPublicKey() { documentReads++; return undefined; },
+    get holderPublicKey() { holderReads++; return undefined; },
+    get certificateChain() { throw new Error('Unselected shared chain'); },
+  };
+  assert.deepEqual(verifyPqStatusToken(request, {
+    selectedURI: trust.statusURI,
+    externalStatusIssuer: {
+      identity: trust.statusIssuer, documentIssuer: trust.issuer,
+      certificate: bytes(base.statusCertificate),
+      trustAnchorCertificate: bytes(base.trustAnchorCertificate),
+      authorize: () => true,
+    },
+  }), { status: 'GOOD', overall: 'VALID', algorithm: 'ML-DSA-65' });
+  assert.equal(documentReads, 1);
+  assert.equal(holderReads, 1);
 });
