@@ -7,6 +7,7 @@
     "vectors/issuer-facts.json": "1c300512e0b280a96d9269c192ec480dcd210389affab8c4377beed6a6d77498",
     "vectors/cbor-text.json": "76dfc807d5c0ca9dcf3c439f08656dfe97ed064de22fb70e7a1c18a5b760b570",
     "vectors/cbor-encode-map-keys.json": "b82dc8ab0756e71f0d48b050fc42295954004d46792e32a3cc042d00efadde31",
+    "vectors/cbor-map-iterator.json": "47d5d87a796b7e64051150602841804231d0737477bbdae7d7793b4294f732bb",
     "vectors/cose-ec2-coordinate-types.json": "0f7e231c48f174e8e3073946aeb6403f61beda9c6e85b13f9214b343acb1e4e6",
     "vectors/ec2-invalid-point.json": "2eb4510534225160b01740f44df86b7b4c2a7f3946c1f7a8c04771cfa2e30363",
     "vectors/evaluator-errors.json": "ad51304a3775d64eab33ccd362cd3cc8ab49e51a759d0eb3e68a14c497386f03",
