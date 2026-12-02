@@ -41,14 +41,22 @@ function signedCase(id, signer, overall, reason) {
     expected: { overall, ...(reason ? { reason } : {}) } };
 }
 const header = Buffer.from(JSON.stringify({ alg: 'ML-DSA-65', typ: 'statuslist+jwt' })).toString('base64url');
-const payload = Buffer.from(JSON.stringify({ iss: statusURI, sub: statusURI, iat: at,
-  exp: at + 300, ttl: 300, status_list: { bits: 1,
-    lst: deflateSync(Buffer.alloc(16)).toString('base64url') } })).toString('base64url');
-const statusEvidence = header + '.' + payload + '.' +
-  sign(null, Buffer.from(header + '.' + payload), leaf.privateKey).toString('base64url');
+function statusToken(issuedAt) {
+  const payload = Buffer.from(JSON.stringify({ iss: statusURI, sub: statusURI, iat: issuedAt,
+    exp: issuedAt + 300, ttl: 300, status_list: { bits: 1,
+      lst: deflateSync(Buffer.alloc(16)).toString('base64url') } })).toString('base64url');
+  const input = header + '.' + payload;
+  return input + '.' + sign(null, Buffer.from(input), leaf.privateKey).toString('base64url');
+}
+const statusEvidence = statusToken(at);
+const lateStatusCase = signedCase('pqc-status-issued-after-selected-state', documentKey,
+  'INDETERMINATE', 'MDOC_STATUS_UNKNOWN');
+lateStatusCase.statusEvidence = statusToken(at + 10);
+lateStatusCase.knowledgeTime = at + 10;
+lateStatusCase.status = 'UNKNOWN';
 writeFileSync(new URL('../vectors/pqc-ca-key-role.json', import.meta.url), JSON.stringify({
   schemaVersion: 1, profile: 'mdoc-signing-draft-03-pqc-ca-key-role',
-  scope: 'Synthetic root/intermediate/leaf PQ path; valid status and detached document mathematics; explicit test policy admits only the selected root',
+  scope: 'Synthetic root/intermediate/leaf PQ path, signed status coverage and detached document mathematics; explicit test policy admits only the selected root',
   trust: { rootCertificate: hex(rootCertificate),
     intermediateCertificate: hex(intermediateCertificate), statusURI },
   base: { certificate: hex(certificate), document: hex(document), statusEvidence,
@@ -59,5 +67,6 @@ writeFileSync(new URL('../vectors/pqc-ca-key-role.json', import.meta.url), JSON.
     signedCase('pqc-reject-root-ca-document-key', root, 'INVALID', 'MDOC_KEY_ROLE_COLLISION'),
     signedCase('pqc-reject-intermediate-ca-document-key', intermediate,
       'INVALID', 'MDOC_KEY_ROLE_COLLISION'),
+    lateStatusCase,
   ],
 }, null, 2) + '\n');

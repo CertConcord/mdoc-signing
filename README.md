@@ -18,7 +18,7 @@ The issuer and signing-credential primitives verify `issuerAuth` with the public
 
 Standalone document-signature preparation and verification accept a caller-supplied P-256 key for the historical ES256 cryptographic corpus. Those primitives do not select a profile or apply `allowLegacyClassical`; the complete document evaluator requires the exact v2 profile and Boolean `true` before admitting a classical credential. Primitive signature success grants no signing authority.
 
-[PQ certificate-path key-role vectors](vectors/pqc-ca-key-role.json) show a distinct document key and reject mathematically valid document signatures made with the selected root or intermediate CA key.
+[PQ certificate-path key-role vectors](vectors/pqc-ca-key-role.json) show a distinct document key, reject mathematically valid document signatures made with the selected root or intermediate CA key, and classify a signed status token issued after the selected historical state time as unknown.
 
 [PQ holder/CA key-role vectors](vectors/pqc-holder-ca-key-role.json) retain mathematically valid device and document signatures while rejecting a holder key reused from the selected root or intermediate CA path.
 

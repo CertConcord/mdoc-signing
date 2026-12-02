@@ -17,7 +17,7 @@
     "vectors/legacy-classical-selection.json": "0611859280b4598f2dadbaf87c9f0084f79e1554d99dd210e7e4a9d622234b1f",
     "vectors/pqc-base.json": "15ff52856759d48ef1bd8e22c5cf5cccd2f3a866fd98fa893e65489dc92ab48e",
     "vectors/pqc-identifiers.json": "db636a29fa50a77d3dae3be408bdbd921b9fb27620a389ff2539346dc1e7bf28",
-    "vectors/pqc-ca-key-role.json": "863964b527d018008295679576cd57d1c6d37106868d60bb529c3032842c4d83",
+    "vectors/pqc-ca-key-role.json": "3b0a1043874a69a3c094f7352eabeeafaf3fcb15b74ca3b7e1f1596d59814534",
     "vectors/pqc-holder-ca-key-role.json": "f211cee3e74f684ec6931f4d90bd015ce1afe3e4672b47c4413037607c75f84f",
     "vectors/pqc-document-headers.json": "e20bfd6d992ff31f12a65976eb31ed654c857aa6777299309e373546a7ef9a41",
     "vectors/pqc-document-native-map.json": "949f13658aad1897b96312749ea6452283afe15b6668e5574ea7f790723710d6",
