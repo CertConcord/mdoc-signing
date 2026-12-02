@@ -115,13 +115,18 @@ export function verifyPresentedSignedDocument(document, signature, credential,
     retainedCredential = nativeUint8Copy(credentialView);
     retainedDevice = nativeUint8Copy(deviceView);
     retainedTranscript = nativeUint8Copy(transcriptView);
-    const { issuerKey, certificate, docType, namespace, profileID, documentKeyMode,
-      authorizeIssuer, resolveStatus, stateTime, knowledgeTime, statusEvidence,
-      trustAnchorCertificate, requiredProtectedHeaders, allowLegacyClassical } = options;
+    // Retain mutable policy inputs before any later caller-defined getter can alter them.
+    const requiredProtectedHeaders = decode(encode(options.requiredProtectedHeaders ?? new Map()));
+    const certificate = nativeUint8Copy(options.certificate);
+    const configuredAnchor = options.trustAnchorCertificate;
+    const trustAnchorCertificate = configuredAnchor === undefined ? undefined : nativeUint8Copy(configuredAnchor);
+    const configuredStatus = options.statusEvidence;
+    const statusEvidence = configuredStatus === undefined ? undefined : decode(encode(configuredStatus));
+    const { issuerKey, docType, namespace, profileID, documentKeyMode,
+      authorizeIssuer, resolveStatus, stateTime, knowledgeTime, allowLegacyClassical } = options;
     selectedOptions = { issuerKey, certificate, docType, namespace, profileID,
       documentKeyMode, authorizeIssuer, resolveStatus, stateTime, knowledgeTime,
-      statusEvidence, trustAnchorCertificate, requiredProtectedHeaders,
-      allowLegacyClassical };
+      statusEvidence, trustAnchorCertificate, requiredProtectedHeaders, allowLegacyClassical };
   } catch { throw new Error('Untrusted presentation inputs could not be copied'); }
   const signed = verifySignedDocument(retainedDocument, retainedSignature, retainedCredential, selectedOptions);
   const holder = verifyHolderAuthentication(retainedDevice, signed.credential, {

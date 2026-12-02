@@ -110,6 +110,52 @@ for (const kind of ['non-enumerable own', 'prototype getter']) {
   });
 }
 
+for (const laterProperty of ['certificate', 'allowLegacyClassical']) {
+  for (const [name, item, expected] of [
+    ['missing', base, { overall: 'INVALID', reason: 'MDOC_DOCUMENT_PROTECTED_HEADERS' }],
+    ['matching', vectors.headerFixture, { overall: 'VALID' }],
+  ]) test(`required document header survives later ${laterProperty} getter: ${name}`, () => {
+    for (const entry of ['document', 'presentation']) {
+      const selected = options(item);
+      const required = decode(bytes(vectors.headerFixture.requiredProtectedHeaders));
+      selected.requiredProtectedHeaders = required;
+      const original = selected[laterProperty];
+      Object.defineProperty(selected, laterProperty, { enumerable: true, get() {
+        required.clear();
+        return original;
+      } });
+      const result = entry === 'document' ? evaluateSignedDocument(bytes(item.document),
+        bytes(item.signature), bytes(item.credential), selected) :
+        evaluatePresentedSignedDocument(bytes(item.document), bytes(item.signature),
+          bytes(item.credential), bytes(item.deviceSigned), bytes(item.sessionTranscript), selected);
+      assert.deepEqual({ overall: result.overall,
+        ...(result.reason ? { reason: result.reason } : {}) }, expected);
+    }
+  });
+}
+
+test('document and presentation entries read inherited policy methods', () => {
+  const selected = options(base);
+  const authorize = selected.authorizeIssuer, status = selected.resolveStatus;
+  delete selected.authorizeIssuer;
+  delete selected.resolveStatus;
+  class Policy {
+    constructor() { Object.assign(this, selected); }
+    authorizeIssuer(request) { return authorize(request); }
+    resolveStatus(request) { return status(request); }
+  }
+  const policy = new Policy();
+  assert.equal(Object.hasOwn(policy, 'authorizeIssuer'), false);
+  assert.equal(Object.hasOwn(policy, 'resolveStatus'), false);
+  const document = evaluateSignedDocument(bytes(base.document), bytes(base.signature),
+    bytes(base.credential), policy);
+  const presentation = evaluatePresentedSignedDocument(bytes(base.document), bytes(base.signature),
+    bytes(base.credential), bytes(base.deviceSigned), bytes(base.sessionTranscript), policy);
+  assert.equal(document.overall, 'VALID');
+  assert.equal(presentation.overall, 'VALID');
+  assert.deepEqual(presentation.documentSignature, document.documentSignature);
+});
+
 test('presented PQ document verifies every selected signature through one entry', () => {
   const result = evaluate(base);
   assert.equal(result.overall, 'VALID');

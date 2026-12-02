@@ -322,25 +322,34 @@ export function verifySignedDocument(document, signature, credential, options) {
     retainedDocument = nativeUint8Copy(document);
     retainedSignature = nativeUint8Copy(signatureView);
     retainedCredential = nativeUint8Copy(credentialView);
+    // Fix the selected header policy before reading another caller-defined property.
+    const configuredHeaders = options.requiredProtectedHeaders;
+    const retainedHeaders = copy(configuredHeaders ?? new Map());
+    const configuredCertificate = options.certificate;
+    if (!types.isUint8Array(configuredCertificate))
+      throw new Error('Configured certificate bytes are not a native byte view');
+    const retainedCertificate = nativeUint8Copy(configuredCertificate);
+    const configuredAnchor = options.trustAnchorCertificate;
+    if (configuredAnchor !== undefined && !types.isUint8Array(configuredAnchor))
+      throw new Error('Configured trust anchor bytes are not a native byte view');
+    const retainedAnchor = configuredAnchor === undefined ? undefined : nativeUint8Copy(configuredAnchor);
+    // Fix each remaining mutable selection before reading another property.
+    const configuredStatusEvidence = options.statusEvidence;
+    const retainedStatus = configuredStatusEvidence === undefined ? undefined : copy(configuredStatusEvidence);
     // Caller contract: trusted configuration supplies a genuine native public KeyObject.
-    const { issuerKey: configuredIssuerKey, certificate: configuredCertificate,
-      trustAnchorCertificate: configuredAnchor, requiredProtectedHeaders: configuredHeaders,
-      statusEvidence: configuredStatusEvidence, ...otherOptions } = options;
+    const configuredIssuerKey = options.issuerKey;
     const issuerKey = configuredIssuerKey === undefined ? undefined : createPublicKey({
       key: configuredIssuerKey.export({ format: 'der', type: 'spki' }), type: 'spki', format: 'der',
     });
     if (issuerKey && !nativeKeyEquals.call(configuredIssuerKey, issuerKey))
       throw new Error('Configured issuer key differs from exported key');
-    if (!types.isUint8Array(configuredCertificate) ||
-      (configuredAnchor !== undefined && !types.isUint8Array(configuredAnchor)))
-      throw new Error('Configured certificate bytes are not a native byte view');
-    const retainedCertificate = nativeUint8Copy(configuredCertificate);
-    const retainedAnchor = configuredAnchor === undefined ? undefined : nativeUint8Copy(configuredAnchor);
-    const retainedHeaders = copy(configuredHeaders ?? new Map());
-    const retainedStatus = configuredStatusEvidence === undefined ? undefined : copy(configuredStatusEvidence);
-    retainedOptions = { ...otherOptions, certificate: retainedCertificate, issuerKey,
+    const { docType, namespace, profileID, documentKeyMode, authorizeIssuer,
+      resolveStatus, stateTime, knowledgeTime, allowLegacyClassical } = options;
+    retainedOptions = { certificate: retainedCertificate, issuerKey,
       trustAnchorCertificate: retainedAnchor, requiredProtectedHeaders: retainedHeaders,
-      statusEvidence: retainedStatus };
+      statusEvidence: retainedStatus, docType, namespace, profileID,
+      documentKeyMode, authorizeIssuer, resolveStatus, stateTime,
+      knowledgeTime, allowLegacyClassical };
   } catch { throw new Error('Untrusted document inputs could not be copied'); }
   const validated = verifySigningCredential(retainedCredential, retainedOptions);
   const documentSignature = verifyDocumentSignature(retainedSignature, retainedDocument, { credential: validated.credential, publicKey: validated.publicKey, requiredProtectedHeaders: retainedOptions.requiredProtectedHeaders });
