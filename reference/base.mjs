@@ -21,6 +21,17 @@ const copy = value => decode(encode(value));
 const text = value => typeof value === 'string' && value.length > 0;
 const integer = value => Number.isSafeInteger(value) && value >= 0;
 const coseLabel = value => Number.isSafeInteger(value) || typeof value === 'bigint' || typeof value === 'string';
+function issuerEntries(value, code) {
+  if (types.isMap(value)) return value;
+  let plain = false;
+  try {
+    const prototype = Object.getPrototypeOf(value);
+    plain = value !== null && typeof value === 'object' &&
+      (prototype === null || Object.getPrototypeOf(prototype) === null);
+  } catch { /* Reject an unreadable object shape as issuer input. */ }
+  requireThat(plain, code);
+  return Object.entries(value);
+}
 const stamp = value => new Tag(0, new Date(value * 1000).toISOString().replace('.000Z', 'Z'));
 // Finite key/suite incompatibility table, not an implementation of the COSE registry.
 const knownIssuerAlgorithms = new Set([-7, -35, -36, -8, -19, -53, -48, -49, -50, -51, -52]);
@@ -170,8 +181,9 @@ export function issueIssuerSigned({ namespaces, holderJWK, certificate, privateK
   const algorithm = issuerAlgorithm(issuerKey);
   requireThat(algorithm && same(spki(ds.publicKey), spki(issuerKey)), 'MDOC_ISSUER_KEY');
   const nameSpaces = new Map(), valueDigests = new Map();
-  for (const [namespace, data] of namespaces instanceof Map ? namespaces : Object.entries(namespaces)) {
-    const values = data instanceof Map ? data : new Map(Object.entries(data));
+  for (const [namespace, data] of issuerEntries(namespaces, 'MDOC_NAMESPACES')) {
+    requireThat(!nameSpaces.has(namespace), 'MDOC_NAMESPACES');
+    const values = types.isMap(data) ? data : new Map(issuerEntries(data, 'MDOC_DIGEST_TABLE'));
     const items = [], digests = new Map(); let id = 0;
     for (const [elementIdentifier, elementValue] of values) {
       const item = embedded({ digestID: id, random: randomBytes(32), elementIdentifier, elementValue });

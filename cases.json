@@ -988,6 +988,96 @@
       "reason": "CBOR_TYPE",
       "vector": "vectors/cbor-native-map.json",
       "scope": "An object inheriting Map.prototype without native Map storage is not an encodable Map."
+    },
+    {
+      "id": "issuer-native-map-local",
+      "overall": "VALID",
+      "vector": "vectors/issuer-native-map.json",
+      "scope": "A local native Map issues and verifies mathematical issuer facts using a synthetic historical fixture; this does not admit an issuer."
+    },
+    {
+      "id": "issuer-native-map-plain-object",
+      "overall": "VALID",
+      "vector": "vectors/issuer-native-map.json",
+      "scope": "The issuer helper still accepts ordinary namespace and claim objects."
+    },
+    {
+      "id": "issuer-native-map-foreign-plain-object",
+      "overall": "VALID",
+      "vector": "vectors/issuer-native-map.json",
+      "scope": "A plain namespace and claim object from another Node.js context remains a valid input."
+    },
+    {
+      "id": "issuer-native-map-null-prototype-object",
+      "overall": "VALID",
+      "vector": "vectors/issuer-native-map.json",
+      "scope": "A null-prototype namespace record retains the ordinary object input path."
+    },
+    {
+      "id": "issuer-native-map-null-prototype-tagged-inner",
+      "overall": "VALID",
+      "vector": "vectors/issuer-native-map.json",
+      "scope": "A non-enumerable display tag on a null-prototype claim record does not change its selected claims."
+    },
+    {
+      "id": "issuer-native-map-null-prototype-tagged-outer",
+      "overall": "VALID",
+      "vector": "vectors/issuer-native-map.json",
+      "scope": "A non-enumerable display tag on a null-prototype namespace record does not change its selected namespace."
+    },
+    {
+      "id": "issuer-native-map-foreign-outer",
+      "overall": "VALID",
+      "vector": "vectors/issuer-native-map.json",
+      "scope": "A foreign-context native namespace Map issues the same selected claim without a representation error."
+    },
+    {
+      "id": "issuer-native-map-foreign-inner",
+      "overall": "VALID",
+      "vector": "vectors/issuer-native-map.json",
+      "scope": "A foreign-context native claim Map inside a local namespace Map issues the selected claim."
+    },
+    {
+      "id": "issuer-native-map-prototype-spoof",
+      "overall": "INVALID",
+      "reason": "MDOC_NAMESPACES",
+      "vector": "vectors/issuer-native-map.json",
+      "scope": "An object that only inherits Map.prototype is rejected by the issuer helper as non-native input."
+    },
+    {
+      "id": "issuer-native-map-foreign-prototype-spoof-outer",
+      "overall": "INVALID",
+      "reason": "MDOC_NAMESPACES",
+      "vector": "vectors/issuer-native-map.json",
+      "scope": "An outer object inheriting another realm's Map.prototype cannot become a plain namespace record."
+    },
+    {
+      "id": "issuer-native-map-foreign-prototype-spoof-outer-masked",
+      "overall": "INVALID",
+      "reason": "MDOC_NAMESPACES",
+      "vector": "vectors/issuer-native-map.json",
+      "scope": "Masking the instance's Map tag does not turn an outer foreign Map-prototype impostor into a plain record."
+    },
+    {
+      "id": "issuer-native-map-foreign-prototype-spoof-inner",
+      "overall": "INVALID",
+      "reason": "MDOC_DIGEST_TABLE",
+      "vector": "vectors/issuer-native-map.json",
+      "scope": "An inner claim object inheriting another realm's Map.prototype cannot become a plain claim record."
+    },
+    {
+      "id": "issuer-native-map-duplicate-namespace-same",
+      "overall": "INVALID",
+      "reason": "MDOC_NAMESPACES",
+      "vector": "vectors/issuer-native-map.json",
+      "scope": "A native Map iterator repeating one namespace and the same claim value cannot silently overwrite it."
+    },
+    {
+      "id": "issuer-native-map-duplicate-namespace-conflict",
+      "overall": "INVALID",
+      "reason": "MDOC_NAMESPACES",
+      "vector": "vectors/issuer-native-map.json",
+      "scope": "A native Map iterator repeating one namespace with a changed claim value cannot silently replace it."
     }
   ]
 }
