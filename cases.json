@@ -950,6 +950,25 @@
       "reason": "MDOC_STATUS_INVALID",
       "vector": "vectors/pqc-status-history.json",
       "scope": "A signed bits=2 list allowed by the public draft is outside this profile's bits=1 selection, even when its time window does not cover the selected state."
+    },
+    {
+      "id": "cbor-map-reused-entry-text-order",
+      "overall": "VALID",
+      "vector": "vectors/cbor-map-iterator.json",
+      "scope": "A Map iterator that reuses one pair array produces the same core deterministic bytes for distinct text keys."
+    },
+    {
+      "id": "cbor-map-reused-entry-distinct-key-types",
+      "overall": "VALID",
+      "vector": "vectors/cbor-map-iterator.json",
+      "scope": "Reusing one pair array preserves distinct integer and text keys with the same spelling."
+    },
+    {
+      "id": "cbor-map-reused-entry-duplicate-label",
+      "overall": "INVALID",
+      "reason": "CBOR_DUPLICATE",
+      "vector": "vectors/cbor-map-iterator.json",
+      "scope": "Repeated selected map labels remain invalid after each iterator pair is captured."
     }
   ]
 }

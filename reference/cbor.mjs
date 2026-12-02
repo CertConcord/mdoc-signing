@@ -65,13 +65,14 @@ export function encode(v, depth = 0) {
     v instanceof Map || (v && [Object.prototype, null].includes(Object.getPrototypeOf(v))),
     'CBOR_TYPE',
   );
-  const entries = [...(v instanceof Map ? v.entries() : Object.entries(v))]
-    .map(([k, x]) => {
-      requireThat(typeof k === 'string' || Number.isSafeInteger(k) || typeof k === 'bigint', 'CBOR_MAP_KEY');
-      return [e(k), x];
-    })
-    // RFC 8949 section 4.2.1 core deterministic order, not legacy length-first order.
-    .sort((a, b) => Buffer.compare(a[0], b[0]));
+  const entries = [];
+  // Capture each key and value before advancing an iterator that reuses its pair.
+  for (const [k, x] of v instanceof Map ? v.entries() : Object.entries(v)) {
+    requireThat(typeof k === 'string' || Number.isSafeInteger(k) || typeof k === 'bigint', 'CBOR_MAP_KEY');
+    entries.push([e(k), x]);
+  }
+  // RFC 8949 section 4.2.1 core deterministic order, not legacy length-first order.
+  entries.sort((a, b) => Buffer.compare(a[0], b[0]));
   for (let i = 1; i < entries.length; i++)
     requireThat(!entries[i - 1][0].equals(entries[i][0]), 'CBOR_DUPLICATE');
   return Buffer.concat([head(5, entries.length), ...entries.flatMap(([k, x]) => [k, e(x)])]);
