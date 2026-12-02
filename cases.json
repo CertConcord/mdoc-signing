@@ -1212,6 +1212,7 @@
       "scope": "A promoted key beyond the admitted item count is rejected before its value is read."
     },
     { "id": "pq-status-token-selected-good", "overall": "VALID", "vector": "vectors/pq-status-token.json", "scope": "A selected ML-DSA-65 certificate verifies a signed, fresh status-list token covering the selected historical state time." },
+    { "id": "pq-status-token-non-exact-certificate", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pq-status-token.json", "scope": "A validly signed selected token cannot authenticate certificate bytes with trailing data beyond the exact DER certificate." },
     { "id": "pq-status-token-duplicate-protected-alg", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pq-status-token.json", "scope": "A mathematically valid JWS with two identical protected algorithm members is rejected." },
     { "id": "pq-status-token-escaped-duplicate-alg", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pq-status-token.json", "scope": "A signed protected header cannot hide a repeated algorithm label behind a Unicode escape." },
     { "id": "pq-status-token-unencoded-payload-header", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pq-status-token.json", "scope": "An explicit b64=false header is outside the selected encoded-payload JWT profile." },

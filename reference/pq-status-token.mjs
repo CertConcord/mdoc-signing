@@ -20,13 +20,13 @@ const MAX_PUBLIC_KEY_BYTES = 4096;
 const activeAt = (certificate, time) =>
   certificate.validFromDate.getTime() / 1000 <= time &&
   time < certificate.validToDate.getTime() / 1000;
-function selectedCertificate(value, exact = true) {
+function selectedCertificate(value) {
   insist(isNativeBuffer(value));
   const view = intrinsicUint8View(value);
   insist(view.byteLength <= MAX_CERTIFICATE_BYTES);
   const bytes = nativeUint8Copy(view);
   const certificate = new X509Certificate(bytes);
-  if (exact) insist(certificate.raw.equals(bytes));
+  insist(certificate.raw.equals(bytes));
   return { bytes, certificate };
 }
 function selectedPublicKey(value) {
@@ -136,8 +136,7 @@ export function verifyPqStatusToken(request, { selectedURI, selectedAudience,
       !uri.hash && uri.href === selectedURI);
     insist(safeTime(stateTime) && safeTime(knowledgeTime) && stateTime <= knowledgeTime &&
       statusAlgorithm === 'ML-DSA-65');
-    const documentLeaf = selectedCertificate(certificate,
-      externalStatusIssuer !== undefined);
+    const documentLeaf = selectedCertificate(certificate);
     const selectedRoot = externalStatusIssuer !== undefined ?
       selectedCertificate(selectedTrustAnchorCertificate) : undefined;
     let statusLeaf = documentLeaf;
