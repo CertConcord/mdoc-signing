@@ -36,6 +36,8 @@ The [native byte input regression](reference/native-buffer-input.test.mjs) compo
 
 [Large integer document-header vectors](vectors/pqc-document-large-critical.json) use a synthetic application critical label above JavaScript's safe-number range. The public document primitive accepts that CBOR integer label when explicitly required, snapshots the selected extension map before checking it, and rejects changed values, labels or critical order after verifying the received ML-DSA mathematics. BigInt aliases of reserved algorithm, critical-list and content-type labels cannot override those fields. The fixture makes no IANA registration, issuer-admission or ISO mdoc suite claim.
 
+The [presented-document entry](reference/holder-auth.mjs) combines complete document admission with the selected holder proof over one retained credential. Its [PQ vectors](vectors/pqc-presented-document.json) include complete-chain success and rejection cases for changed holder, session, issuer, document and status evidence, plus selected status URI and authenticated freshness checks. Both document and presentation verification read and copy configured required document headers before later option getters can change the selected policy. Both entries read configured issuer authorization and status resolver methods by name, including methods inherited from a policy adapter.
+
 Run with Node.js 24.15 or later:
 
     npm run check
