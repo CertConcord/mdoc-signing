@@ -20,7 +20,7 @@ Standalone document-signature preparation and verification accept a caller-suppl
 
 [PQ certificate-path key-role vectors](vectors/pqc-ca-key-role.json) show a distinct document key, reject mathematically valid document signatures made with the selected root or intermediate CA key, and classify a signed status token issued after the selected historical state time as unknown.
 
-[External PQ status-issuer vectors](vectors/pqc-external-status-issuer.json) use one ML-DSA-65 root to certify separate document and status leaves, with the IANA status-signing EKU on the latter. The opt-in status verifier binds the authenticated document issuer, selected list URI, independently selected status identity, status certificate and explicit list authorization. Correctly signed role substitutions and changed identity or URI claims fail in both complete verification entries; the default status verifier keeps its original issuer and URI binding.
+[External PQ status-issuer vectors](vectors/pqc-external-status-issuer.json) use one ML-DSA-65 root to certify separate document and status leaves, with the IANA status-signing EKU on the latter. The opt-in status verifier binds the exact authenticated root, document issuer, selected list URI, independently selected status identity, status certificate and explicit list authorization. Correctly signed role substitutions and changed identity or URI claims fail in both complete verification entries; the default status verifier keeps its original issuer and URI binding.
 
 [PQ holder/CA key-role vectors](vectors/pqc-holder-ca-key-role.json) retain mathematically valid device and document signatures while rejecting a holder key reused from the selected root or intermediate CA path.
 

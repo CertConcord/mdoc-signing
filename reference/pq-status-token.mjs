@@ -111,7 +111,9 @@ function uniqueJson(bytes) {
 export function verifyPqStatusToken(request, { selectedURI, selectedAudience,
   externalStatusIssuer } = {}) {
   try {
-    const { evidence, reference, certificate, stateTime, knowledgeTime, statusAlgorithm } = request;
+    const { evidence, reference, certificate,
+      trustAnchorCertificate: selectedTrustAnchorCertificate,
+      stateTime, knowledgeTime, statusAlgorithm } = request;
     if (evidence === undefined || evidence === null) return decision('MISSING');
     insist(typeof evidence === 'string' && evidence.length <= MAX_TOKEN_CHARS);
     insist(object(reference));
@@ -125,6 +127,8 @@ export function verifyPqStatusToken(request, { selectedURI, selectedAudience,
       statusAlgorithm === 'ML-DSA-65');
     const documentLeaf = selectedCertificate(certificate,
       externalStatusIssuer !== undefined);
+    const selectedRoot = externalStatusIssuer !== undefined ?
+      selectedCertificate(selectedTrustAnchorCertificate) : undefined;
     let statusLeaf = documentLeaf;
     let selectedIssuer = selectedURI;
     let external;
@@ -139,6 +143,7 @@ export function verifyPqStatusToken(request, { selectedURI, selectedAudience,
       insist(issuerURI.protocol === 'https:' && !issuerURI.username &&
         !issuerURI.password && !issuerURI.hash && issuerURI.href === identity);
       const root = selectedCertificate(trustAnchorCertificate);
+      insist(root.bytes.equals(selectedRoot.bytes));
       statusLeaf = selectedCertificate(statusCertificate);
       const rootCert = root.certificate;
       const documentCert = documentLeaf.certificate;

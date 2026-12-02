@@ -22,6 +22,15 @@ test('the selected PQ CA certifies distinct document and status signing roles', 
   assert(!statusLeaf.keyUsage.includes(vectors.trust.documentSigningEKU));
   assert(!documentLeaf.publicKey.export({ type: 'spki', format: 'der' }).equals(
     statusLeaf.publicKey.export({ type: 'spki', format: 'der' })));
+  const aliasCase = vectors.cases.find(entry =>
+    entry.id === 'external-status-root-certificate-alias');
+  const aliasRoot = new X509Certificate(bytes(aliasCase.statusTrustAnchorCertificate));
+  assert(!root.raw.equals(aliasRoot.raw));
+  assert(root.publicKey.export({ type: 'spki', format: 'der' }).equals(
+    aliasRoot.publicKey.export({ type: 'spki', format: 'der' })));
+  assert(aliasRoot.ca && aliasRoot.verify(aliasRoot.publicKey));
+  assert(documentLeaf.verify(aliasRoot.publicKey));
+  assert(statusLeaf.verify(aliasRoot.publicKey));
 });
 
 function options(vector) {
@@ -106,6 +115,7 @@ test('external status policy may use an inherited authorization method', () => {
     evidence: vectors.base.statusEvidence,
     reference: { uri: vectors.trust.statusURI, idx: 1 },
     certificate: bytes(vectors.base.certificate), issuer: vectors.trust.issuer,
+    trustAnchorCertificate: bytes(vectors.base.trustAnchorCertificate),
     stateTime: vectors.base.stateTime, knowledgeTime: vectors.base.knowledgeTime,
     statusAlgorithm: 'ML-DSA-65',
   }, { selectedURI: vectors.trust.statusURI, externalStatusIssuer: policy });
