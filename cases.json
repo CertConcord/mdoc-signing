@@ -1111,6 +1111,100 @@
       "reason": "MDOC_REQUIRED_HEADERS",
       "vector": "vectors/pqc-document-native-map.json",
       "scope": "A foreign-context Map prototype impostor with its own Map display tag cannot select required protected headers."
+    },
+    {
+      "id": "status-evidence-preflight-oversized-string",
+      "overall": "INVALID",
+      "reason": "CBOR_SIZE",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "An external status string above the CBOR snapshot limit is rejected before its large byte allocation."
+    },
+    {
+      "id": "status-evidence-preflight-oversized-bytes",
+      "overall": "INVALID",
+      "reason": "CBOR_SIZE",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "An external status byte view above the CBOR snapshot limit is rejected before copying it."
+    },
+    {
+      "id": "status-evidence-preflight-aggregate-array",
+      "overall": "INVALID",
+      "reason": "CBOR_SIZE",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "A bounded array snapshot rejects its aggregate CBOR size before concatenation."
+    },
+    {
+      "id": "status-evidence-preflight-aggregate-map",
+      "overall": "INVALID",
+      "reason": "CBOR_SIZE",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "A bounded map snapshot rejects its aggregate CBOR size before concatenation."
+    },
+    {
+      "id": "status-evidence-preflight-item-budget",
+      "overall": "INVALID",
+      "reason": "CBOR_ITEM_BUDGET",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "A bounded array snapshot checks the decoder's item budget before encoding its elements."
+    },
+    {
+      "id": "status-evidence-preflight-resizable-bytes",
+      "overall": "VALID",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "A growing backing buffer cannot change the admitted native byte span after its length check."
+    },
+    {
+      "id": "status-evidence-preflight-growing-array",
+      "overall": "VALID",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "An element getter cannot append encoded items beyond the original CBOR array header."
+    },
+    {
+      "id": "status-evidence-preflight-record-item-budget",
+      "overall": "INVALID",
+      "reason": "CBOR_ITEM_BUDGET",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "A plain record above the item budget is refused before reading its values."
+    },
+    {
+      "id": "status-evidence-preflight-direct-header-iterator-budget",
+      "overall": "INVALID",
+      "reason": "CBOR_ITEM_BUDGET",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "The direct document primitive stops collecting configured protected headers at the item budget."
+    },
+    {
+      "id": "status-evidence-preflight-deleted-record-key",
+      "overall": "VALID",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "A plain record getter that deletes a following key retains ordinary Object.entries encoding behavior."
+    },
+    {
+      "id": "status-evidence-preflight-proxy-array-length",
+      "overall": "INVALID",
+      "reason": "CBOR_ARRAY_LENGTH",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "A proxy array must report a nonnegative safe integer length before any element is read."
+    },
+    {
+      "id": "status-evidence-preflight-map-extra-pair",
+      "overall": "INVALID",
+      "reason": "CBOR_ITEM_BUDGET",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "The first over-budget Map pair is not destructured before rejection."
+    },
+    {
+      "id": "status-evidence-preflight-promoted-record-key",
+      "overall": "VALID",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "A previously hidden own key promoted before its turn encodes with ordinary Object.entries bytes."
+    },
+    {
+      "id": "status-evidence-preflight-promoted-record-over-budget",
+      "overall": "INVALID",
+      "reason": "CBOR_ITEM_BUDGET",
+      "vector": "vectors/status-evidence-preflight.json",
+      "scope": "A promoted key beyond the admitted item count is rejected before its value is read."
     }
   ]
 }
