@@ -945,11 +945,11 @@
       "scope": "The same signed GOOD list covers a selected state time inside its authenticated validity interval."
     },
     {
-      "id": "pqc-status-token-malformed-list-outside-state",
+      "id": "pqc-status-token-unselected-bits-outside-state",
       "overall": "INVALID",
       "reason": "MDOC_STATUS_INVALID",
       "vector": "vectors/pqc-status-history.json",
-      "scope": "A signed malformed list is invalid even when its time window does not cover the selected state."
+      "scope": "A signed bits=2 list allowed by the public draft is outside this profile's bits=1 selection, even when its time window does not cover the selected state."
     }
   ]
 }

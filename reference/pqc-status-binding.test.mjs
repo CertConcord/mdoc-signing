@@ -6,7 +6,7 @@ import { inflateSync } from 'node:zlib';
 import { BASE_PROFILE, evaluateSignedDocument, verifySignedDocument } from './base.mjs';
 
 const vectors = JSON.parse(readFileSync(new URL('../vectors/pqc-status-binding.json', import.meta.url)));
-const root = new X509Certificate(Buffer.from(vectors.trust.rootCertificate, 'hex'));
+const historicalStatusVectors = JSON.parse(readFileSync(new URL('../vectors/pqc-status-history.json', import.meta.url)));
 const bytes = hex => Buffer.from(hex, 'hex');
 const parse = part => {
   const value = Buffer.from(part, 'base64url');
@@ -17,7 +17,7 @@ const result = (status, algorithm) => ({ status,
   overall: { GOOD: 'VALID', REVOKED: 'INVALID', INVALID: 'INVALID',
     STALE: 'INDETERMINATE', MISSING: 'INDETERMINATE', UNKNOWN: 'INDETERMINATE' }[status],
   ...(algorithm ? { algorithm } : {}) });
-function statusDecision({ evidence, reference, certificate, stateTime, knowledgeTime, statusAlgorithm }) {
+function statusDecision({ evidence, reference, certificate, stateTime, knowledgeTime, statusAlgorithm }, trust) {
   if (!evidence) return result('MISSING');
   try {
     const parts = evidence.split('.'); assert.equal(parts.length, 3);
@@ -27,7 +27,7 @@ function statusDecision({ evidence, reference, certificate, stateTime, knowledge
     assert(verify(null, Buffer.from(parts[0] + '.' + parts[1]),
       new X509Certificate(certificate).publicKey, parse(parts[2])));
     const claims = JSON.parse(parse(parts[1]));
-    assert.equal(reference.uri, vectors.trust.statusURI);
+    assert.equal(reference.uri, trust.statusURI);
     assert.equal(claims.iss, reference.uri); assert.equal(claims.sub, reference.uri);
     assert(Number.isSafeInteger(claims.iat) && Number.isSafeInteger(claims.exp) &&
       claims.exp > claims.iat && claims.exp - claims.iat <= 300 && claims.iat <= knowledgeTime);
@@ -40,10 +40,11 @@ function statusDecision({ evidence, reference, certificate, stateTime, knowledge
     return result(bits[reference.idx >> 3] & (1 << (reference.idx & 7)) ? 'REVOKED' : 'GOOD', header.alg);
   } catch { return result('INVALID'); }
 }
-function parameters(vector) {
+function parameters(vector, trust = vectors.trust) {
   const certificate = bytes(vector.certificate);
+  const root = new X509Certificate(bytes(trust.rootCertificate));
   return { certificate, issuerKey: new X509Certificate(certificate).publicKey,
-    trustAnchorCertificate: bytes(vectors.trust.rootCertificate),
+    trustAnchorCertificate: bytes(trust.rootCertificate),
     profileID: vector.profileID, documentKeyMode: vector.documentKeyMode,
     stateTime: vector.stateTime, knowledgeTime: vector.knowledgeTime,
     statusEvidence: vector.statusEvidence,
@@ -52,10 +53,10 @@ function parameters(vector) {
       const admitted = root.ca && root.verify(root.publicKey) && !leaf.ca &&
         leaf.verify(root.publicKey) && leaf.issuer === root.subject &&
         leaf.keyUsage.includes('1.0.18013.5.1.2') &&
-        context.issuer === vectors.trust.issuer && context.purpose === 'DOCUMENT_SIGN' &&
+        context.issuer === trust.issuer && context.purpose === 'DOCUMENT_SIGN' &&
         context.statusAlgorithm === 'ML-DSA-65' && context.profileID === BASE_PROFILE;
       return { overall: admitted ? 'VALID' : 'INVALID' };
-    }, resolveStatus: statusDecision,
+    }, resolveStatus: request => statusDecision(request, trust),
   };
 }
 for (const entry of vectors.cases) test('serialized complete PQ status binding: ' + entry.id, () => {
@@ -76,6 +77,15 @@ for (const entry of vectors.cases) test('serialized complete PQ status binding: 
     bytes(vector.credential), options);
   assert.deepEqual({ overall: actual.overall, ...(actual.reason ? { reason: actual.reason } : {}) }, entry.expected);
 });
+
+for (const entry of historicalStatusVectors.cases.slice(0, 2))
+  test('status-binding adapter historical window: ' + entry.id, () => {
+    const vector = { ...historicalStatusVectors.base, ...entry };
+    const actual = evaluateSignedDocument(bytes(vector.document), bytes(vector.signature),
+      bytes(vector.credential), parameters(vector, historicalStatusVectors.trust));
+    assert.deepEqual({ overall: actual.overall,
+      ...(actual.reason ? { reason: actual.reason } : {}) }, entry.expected);
+  });
 
 test('valid status-bound PQ path still uses a distinct document key', () => {
   const vector = { ...vectors.base, ...vectors.cases[0] };

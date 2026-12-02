@@ -57,7 +57,7 @@ const statusToken = bits => {
     throw new Error('Status signature did not verify under the pinned leaf');
   return header + '.' + payload + '.' + signature.toString('base64url');
 };
-const goodToken = statusToken(1), malformedBitsToken = statusToken(2);
+const goodToken = statusToken(1), unselectedBitsToken = statusToken(2);
 const hex = value => Buffer.from(value).toString('hex');
 const trust = { rootCertificate: hex(rootCertificate), issuer: issuerURI, statusURI };
 const base = { trust, credential: hex(credential), certificate: hex(certificate),
@@ -70,8 +70,8 @@ const cases = [
     expected: { overall: 'INDETERMINATE', reason: 'MDOC_STATUS_UNKNOWN' } },
   { id: 'pqc-status-token-covers-state', stateTime: later,
     expected: { overall: 'VALID' } },
-  { id: 'pqc-status-token-malformed-list-outside-state',
-    statusEvidence: malformedBitsToken,
+  { id: 'pqc-status-token-unselected-bits-outside-state',
+    statusEvidence: unselectedBitsToken,
     expected: { overall: 'INVALID', reason: 'MDOC_STATUS_INVALID' } },
 ];
 writeFileSync(new URL('../vectors/pqc-status-history.json', import.meta.url),
