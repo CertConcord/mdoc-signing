@@ -15,9 +15,9 @@ const parse = part => {
 };
 const result = (status, algorithm) => ({ status,
   overall: { GOOD: 'VALID', REVOKED: 'INVALID', INVALID: 'INVALID',
-    STALE: 'INDETERMINATE', MISSING: 'INDETERMINATE' }[status],
+    STALE: 'INDETERMINATE', MISSING: 'INDETERMINATE', UNKNOWN: 'INDETERMINATE' }[status],
   ...(algorithm ? { algorithm } : {}) });
-function statusDecision({ evidence, reference, certificate, knowledgeTime, statusAlgorithm }) {
+function statusDecision({ evidence, reference, certificate, stateTime, knowledgeTime, statusAlgorithm }) {
   if (!evidence) return result('MISSING');
   try {
     const parts = evidence.split('.'); assert.equal(parts.length, 3);
@@ -36,6 +36,7 @@ function statusDecision({ evidence, reference, certificate, knowledgeTime, statu
     assert.equal(claims.status_list.bits, 1);
     const bits = inflateSync(parse(claims.status_list.lst), { maxOutputLength: 1048576 });
     assert(reference.idx >= 0 && reference.idx < bits.length * 8);
+    if (stateTime < claims.iat || stateTime >= claims.exp) return result('UNKNOWN');
     return result(bits[reference.idx >> 3] & (1 << (reference.idx & 7)) ? 'REVOKED' : 'GOOD', header.alg);
   } catch { return result('INVALID'); }
 }

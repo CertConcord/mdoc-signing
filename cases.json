@@ -930,6 +930,26 @@
       "overall": "INVALID",
       "reason": "MDOC_PQC_TRUST_PATH",
       "vector": "vectors/pqc-presented-document.json"
+    },
+    {
+      "id": "pqc-status-token-issued-after-state",
+      "overall": "INDETERMINATE",
+      "reason": "MDOC_STATUS_UNKNOWN",
+      "vector": "vectors/pqc-status-history.json",
+      "scope": "A signed GOOD list issued after the selected historical state time cannot cover that state."
+    },
+    {
+      "id": "pqc-status-token-covers-state",
+      "overall": "VALID",
+      "vector": "vectors/pqc-status-history.json",
+      "scope": "The same signed GOOD list covers a selected state time inside its authenticated validity interval."
+    },
+    {
+      "id": "pqc-status-token-malformed-list-outside-state",
+      "overall": "INVALID",
+      "reason": "MDOC_STATUS_INVALID",
+      "vector": "vectors/pqc-status-history.json",
+      "scope": "A signed malformed list is invalid even when its time window does not cover the selected state."
     }
   ]
 }
