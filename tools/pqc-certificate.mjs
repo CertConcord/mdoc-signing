@@ -38,7 +38,8 @@ const utc = seconds => {
 const extension = (id, value) => seq(oid(id), bool(true), octet(value));
 const signatureOids = { 'ml-dsa-65': '2.16.840.1.101.3.4.3.18', 'ml-dsa-87': '2.16.840.1.101.3.4.3.19' };
 
-export function syntheticPqcCertificate({ subjectKey, signerKey, subject, issuer, serial, at, ca }) {
+export function syntheticPqcCertificate({ subjectKey, signerKey, subject, issuer, serial, at, ca,
+  extendedKeyUsage = '1.0.18013.5.1.2' }) {
   const signerOid = signatureOids[signerKey.asymmetricKeyType];
   if (!signerOid || !['ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'].includes(subjectKey.asymmetricKeyType))
     throw new Error('Synthetic certificate requires ML-DSA keys and an ML-DSA-65 or ML-DSA-87 signer');
@@ -47,7 +48,7 @@ export function syntheticPqcCertificate({ subjectKey, signerKey, subject, issuer
     extension('2.5.29.19', ca ? seq(bool(true)) : seq()),
     extension('2.5.29.15', ca ? bitString(Buffer.from([0x06]), 1) : bitString(Buffer.from([0x80]), 7)),
   ];
-  if (!ca) extensions.push(extension('2.5.29.37', seq(oid('1.0.18013.5.1.2'))));
+  if (!ca) extensions.push(extension('2.5.29.37', seq(oid(extendedKeyUsage))));
   const tbs = seq(tlv(0xa0, integer(2)), integer(serial), signatureAlgorithm, name(issuer),
     seq(utc(at - 60), utc(at + 86400)), name(subject),
     subjectKey.export({ type: 'spki', format: 'der' }), tlv(0xa3, seq(...extensions)));
