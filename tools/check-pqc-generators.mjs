@@ -12,6 +12,7 @@ const registry = new Map([
   ['build-pqc-ca-key-role.mjs', ['pqc-ca-key-role.json']],
   ['build-pqc-document-headers.mjs', ['pqc-document-headers.json']],
   ['build-pqc-document-map-order.mjs', ['pqc-document-map-order.json']],
+  ['build-pqc-external-status-nbf.mjs', ['pqc-external-status-nbf.json']],
   ['build-pqc-holder-ca-key-role.mjs', ['pqc-holder-ca-key-role.json']],
   ['build-pqc-holder-parameter-set.mjs', ['pqc-holder-parameter-set.json']],
   ['build-pqc-identifiers.mjs', ['pqc-identifiers.json']],
@@ -34,6 +35,7 @@ assert.equal(new Set(outputs).size, outputs.length, 'unique PQ vector outputs');
 const catalog = JSON.parse(readFileSync(join(root, 'cases.json'), 'utf8')).cases;
 const replay = new Map([
   ['build-pqc-vectors.mjs', 'pqc-profile.test.mjs'],
+  ['build-pqc-external-status-nbf.mjs', 'pqc-external-status-nbf.test.mjs'],
   ['build-pqc-status-binding.mjs', 'pqc-status-binding.test.mjs'],
   ['build-pqc-presented-document.mjs', 'pqc-presented-document.test.mjs'],
 ]);
