@@ -60,31 +60,37 @@ test('selected status signer has a valid synthetic ML-DSA path', () => {
   assert(selectedLeaf.verify(selectedRoot.publicKey));
   assert.equal(selectedLeaf.issuer, selectedRoot.subject);
 });
-for (const entry of selectedTokens.cases) test(`signed selected status token: ${entry.id}`, () => {
+const selectedCases = [selectedTokens, load('pq-status-zlib')]
+  .flatMap(corpus => corpus.cases.map(entry => ({ corpus, entry })));
+for (const { corpus, entry } of selectedCases)
+  test(`signed selected status token: ${entry.id}`, () => {
   const parts = entry.evidence.split('.');
   assert.equal(parts.length, 3);
+  const selectedCertificate = bytes(corpus.certificate);
+  const selectedRoot = new X509Certificate(bytes(corpus.rootCertificate));
+  const selectedLeaf = new X509Certificate(selectedCertificate);
   assert.equal(verify(null, Buffer.from(parts[0] + '.' + parts[1]),
     selectedLeaf.publicKey, Buffer.from(parts[2], 'base64url')), entry.nativeMath);
   const certificate = entry.certificateSuffix ?
     Buffer.concat([selectedCertificate, bytes(entry.certificateSuffix)]) : selectedCertificate;
   const actual = verifyPqStatusToken({ evidence: entry.evidence,
-    reference: selectedTokens.reference, certificate,
-    stateTime: entry.stateTime ?? selectedTokens.stateTime,
-    knowledgeTime: entry.knowledgeTime ?? selectedTokens.knowledgeTime,
+    reference: corpus.reference, certificate,
+    stateTime: entry.stateTime ?? corpus.stateTime,
+    knowledgeTime: entry.knowledgeTime ?? corpus.knowledgeTime,
     statusAlgorithm: 'ML-DSA-65',
-  }, { selectedURI: selectedTokens.selectedURI,
+  }, { selectedURI: corpus.selectedURI,
     selectedAudience: entry.selectedAudience });
   assert.equal(actual.status, entry.status);
   assert.deepEqual({ overall: actual.overall,
     ...(actual.status === 'GOOD' ? {} : { reason: 'MDOC_STATUS_' + actual.status }) },
   entry.expected);
-  const base = selectedTokens.base;
+  const base = corpus.base;
   const options = {
     certificate, issuerKey: selectedLeaf.publicKey,
-    trustAnchorCertificate: bytes(selectedTokens.rootCertificate),
+    trustAnchorCertificate: bytes(corpus.rootCertificate),
     profileID: base.profileID, documentKeyMode: base.documentKeyMode,
-    stateTime: entry.stateTime ?? selectedTokens.stateTime,
-    knowledgeTime: entry.knowledgeTime ?? selectedTokens.knowledgeTime,
+    stateTime: entry.stateTime ?? corpus.stateTime,
+    knowledgeTime: entry.knowledgeTime ?? corpus.knowledgeTime,
     statusEvidence: entry.evidence,
     authorizeIssuer: context => ({ overall:
       selectedRoot.ca && selectedRoot.verify(selectedRoot.publicKey) &&
@@ -94,7 +100,7 @@ for (const entry of selectedTokens.cases) test(`signed selected status token: ${
       context.issuer === base.issuerURI && context.purpose === 'DOCUMENT_SIGN' &&
       context.statusAlgorithm === 'ML-DSA-65' ? 'VALID' : 'INVALID' }),
     resolveStatus: context => verifyPqStatusToken(context,
-      { selectedURI: selectedTokens.selectedURI,
+      { selectedURI: corpus.selectedURI,
         selectedAudience: entry.selectedAudience }),
   };
   for (const complete of [
