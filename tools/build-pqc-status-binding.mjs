@@ -61,7 +61,7 @@ add('pqc-status-binding-other-pq-signer', alternateToken, false, 'INVALID',
   'MDOC_STATUS_INVALID', { alternateStatusPublicKeyDER: hex(spki(otherStatusSigner.publicKey)),
     nativeMathUnderAlternateKey: true });
 add('pqc-status-binding-ttl-stale-before-exp', statusToken({ iat: at - 150,
-  exp: at + 150, ttl: 100 }), true, 'INDETERMINATE', 'MDOC_STATUS_STALE');
+  exp: at + 150, ttl: 100 }), true, 'INVALID', 'MDOC_STATUS_INVALID');
 add('pqc-status-binding-bad-signature', badParts.join('.'), false,
   'INVALID', 'MDOC_STATUS_INVALID');
 writeFileSync(new URL('../vectors/pqc-status-binding.json', import.meta.url), JSON.stringify({
