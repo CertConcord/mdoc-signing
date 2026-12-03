@@ -38,6 +38,7 @@
     "vectors/pq-status-zlib.json": "916e261c5cf823844548eb727a8fab5f4bf9cf739b8a000fe1b025abea1219ec",
     "vectors/pq-status-leaf-iat.json": "438bdb01dbd59b38cc3ef06ae328879b74931dac0b87ed5d511966f3efa1dd8d",
     "vectors/pqc-external-status-issuer.json": "6f4b1dc59f448d286b36520bbf4234c81527fbae6a941e0d6d0457a180645769",
-    "vectors/pqc-shared-intermediate-status.json": "827d0b45d5a909dc2b14f3af27fd3166620526bf72e1142fd4470da6fc906b07"
+    "vectors/pqc-shared-intermediate-status.json": "827d0b45d5a909dc2b14f3af27fd3166620526bf72e1142fd4470da6fc906b07",
+    "vectors/pq-status-validity-priority.json": "99d0752f0fed28ad427b22d83a711364ec595a3998d316460a33839c8fe5f8ec"
   }
 }
