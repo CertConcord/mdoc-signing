@@ -9,25 +9,28 @@ import { isDeepStrictEqual } from 'node:util';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const registry = new Map([
-  ['build-pqc-ca-key-role.mjs', 'pqc-ca-key-role.json'],
-  ['build-pqc-document-headers.mjs', 'pqc-document-headers.json'],
-  ['build-pqc-document-map-order.mjs', 'pqc-document-map-order.json'],
-  ['build-pqc-holder-ca-key-role.mjs', 'pqc-holder-ca-key-role.json'],
-  ['build-pqc-holder-parameter-set.mjs', 'pqc-holder-parameter-set.json'],
-  ['build-pqc-identifiers.mjs', 'pqc-identifiers.json'],
-  ['build-pqc-intermediate-parameter-set.mjs', 'pqc-intermediate-parameter-set.json'],
-  ['build-pqc-issuer-headers.mjs', 'pqc-issuer-headers.json'],
-  ['build-pqc-large-critical.mjs', 'pqc-document-large-critical.json'],
-  ['build-pqc-parameter-sets.mjs', 'pqc-parameter-sets.json'],
-  ['build-pqc-presented-document.mjs', 'pqc-presented-document.json'],
-  ['build-pqc-status-binding.mjs', 'pqc-status-binding.json'],
-  ['build-pqc-status-history.mjs', 'pqc-status-history.json'],
-  ['build-pqc-vectors.mjs', 'pqc-base.json'],
+  ['build-pqc-ca-key-role.mjs', ['pqc-ca-key-role.json']],
+  ['build-pqc-document-headers.mjs', ['pqc-document-headers.json']],
+  ['build-pqc-document-map-order.mjs', ['pqc-document-map-order.json']],
+  ['build-pqc-holder-ca-key-role.mjs', ['pqc-holder-ca-key-role.json']],
+  ['build-pqc-holder-parameter-set.mjs', ['pqc-holder-parameter-set.json']],
+  ['build-pqc-identifiers.mjs', ['pqc-identifiers.json']],
+  ['build-pqc-intermediate-parameter-set.mjs', ['pqc-intermediate-parameter-set.json']],
+  ['build-pqc-issuer-headers.mjs', ['pqc-issuer-headers.json']],
+  ['build-pqc-large-critical.mjs', ['pqc-document-large-critical.json']],
+  ['build-pqc-parameter-sets.mjs', ['pqc-parameter-sets.json']],
+  ['build-pqc-presented-document.mjs', ['pqc-presented-document.json']],
+  ['build-pqc-status-binding.mjs', ['pqc-status-binding.json']],
+  ['build-pqc-status-history.mjs', ['pqc-status-history.json']],
+  ['build-pqc-vectors.mjs', ['pqc-base.json']],
+  ['build-pq-status-token.mjs', ['pq-status-token.json', 'pq-status-zlib.json']],
+  ['build-pq-status-validity-priority.mjs', ['pq-status-validity-priority.json']],
 ]);
 const builders = readdirSync(join(root, 'tools'))
-  .filter(name => /^build-pqc-.*\.mjs$/.test(name)).sort();
+  .filter(name => /^build-(?:pqc|pq-status)-.*\.mjs$/.test(name)).sort();
 assert.deepEqual(builders, [...registry.keys()].sort(), 'required PQ vector generators');
-assert.equal(new Set(registry.values()).size, registry.size, 'unique PQ vector outputs');
+const outputs = [...registry.values()].flat();
+assert.equal(new Set(outputs).size, outputs.length, 'unique PQ vector outputs');
 const catalog = JSON.parse(readFileSync(join(root, 'cases.json'), 'utf8')).cases;
 const replay = new Map([
   ['build-pqc-vectors.mjs', 'pqc-profile.test.mjs'],
@@ -35,6 +38,15 @@ const replay = new Map([
   ['build-pqc-presented-document.mjs', 'pqc-presented-document.test.mjs'],
 ]);
 for (const builder of replay.keys()) assert(registry.has(builder), `${builder}: required proof replay`);
+const statusBuilders = ['build-pq-status-token.mjs', 'build-pq-status-validity-priority.mjs'];
+for (const builder of statusBuilders) assert(registry.has(builder), `${builder}: required status generator`);
+const groups = [
+  ...[...registry.keys()].filter(builder => !statusBuilders.includes(builder))
+    .map(builder => ({ builders: [builder], proof: replay.get(builder) })),
+  { builders: statusBuilders, proof: 'pq-status-token.test.mjs' },
+];
+assert.deepEqual(groups.flatMap(group => group.builders).sort(), builders,
+  'each PQ vector generator has one regeneration group');
 const scratch = mkdtempSync(join(tmpdir(), 'mdoc-pqc-generators-'));
 const savedEntries = mkdtempSync(join(scratch, 'saved-'));
 const failures = [];
@@ -45,61 +57,68 @@ try {
   for (const directory of ['reference', 'tools', 'vectors']) {
     cpSync(join(root, directory), join(scratch, directory), { recursive: true });
   }
-  for (const builder of builders) {
-    const script = readFileSync(join(root, 'tools', builder), 'utf8');
-    const targets = [...script.matchAll(/writeFileSync\(new URL\('\.\.\/vectors\/([a-z0-9-]+\.json)'/g)];
-    assert.equal(targets.length, 1, `${builder}: one vector output required`);
-    const name = registry.get(builder);
-    assert.equal(targets[0][1], name, `${builder}: registered vector output`);
-    const original = JSON.parse(readFileSync(join(root, 'vectors', name), 'utf8'));
-    const generatedPath = join(scratch, 'vectors', name);
-    try {
-      unlinkSync(generatedPath);
-      execFileSync(process.execPath, [join(scratch, 'tools', builder)],
-        { cwd: scratch, timeout: 120_000, stdio: 'pipe' });
-      assert(existsSync(generatedPath), `${builder}: output not written`);
-      const output = lstatSync(generatedPath);
-      assert(output.isFile() && !output.isSymbolicLink(), `${builder}: ordinary output file required`);
-      const regenerated = JSON.parse(readFileSync(generatedPath, 'utf8'));
-      const ids = vector => vector.cases.map(entry => entry.id);
-      const savedIDs = ids(original), rebuiltIDs = ids(regenerated);
-      assert.equal(new Set(savedIDs).size, savedIDs.length, `${name}: saved case IDs`);
-      assert.equal(new Set(rebuiltIDs).size, rebuiltIDs.length, `${name}: regenerated case IDs`);
-      assert.deepEqual(rebuiltIDs, savedIDs, `${builder}: case IDs`);
-      const listed = catalog.filter(entry => entry.vector === `vectors/${name}`);
-      assert.deepEqual(listed.map(entry => entry.id).sort(), [...savedIDs].sort(),
-        `${name}: case catalog`);
-      const byID = new Map(listed.map(entry => [entry.id, entry]));
-      for (let index = 0; index < original.cases.length; index++) {
-        const saved = original.cases[index], rebuilt = regenerated.cases[index];
-        for (const key of ['expected', 'documentExpected']) {
-          if (!isDeepStrictEqual(rebuilt[key], saved[key])) {
-            failures.push(`${builder}/${saved.id}: ${key} differs`);
+  for (const group of groups) {
+    for (const builder of group.builders) {
+      const script = readFileSync(join(root, 'tools', builder), 'utf8');
+      const targets = [...script.matchAll(/writeFileSync\(new URL\('\.\.\/vectors\/([a-z0-9-]+\.json)'/g)]
+        .map(match => match[1]);
+      const names = registry.get(builder);
+      assert.deepEqual(targets, names, `${builder}: registered vector outputs`);
+      for (const name of names) unlinkSync(join(scratch, 'vectors', name));
+      try {
+        execFileSync(process.execPath, [join(scratch, 'tools', builder)],
+          { cwd: scratch, timeout: 120_000, stdio: 'pipe' });
+        for (const name of names) {
+          const generatedPath = join(scratch, 'vectors', name);
+          assert(existsSync(generatedPath), `${builder}/${name}: output not written`);
+          const output = lstatSync(generatedPath);
+          assert(output.isFile() && !output.isSymbolicLink(),
+            `${builder}/${name}: ordinary output file required`);
+          const original = JSON.parse(readFileSync(join(root, 'vectors', name), 'utf8'));
+          const regenerated = JSON.parse(readFileSync(generatedPath, 'utf8'));
+          const ids = vector => vector.cases.map(entry => entry.id);
+          const savedIDs = ids(original), rebuiltIDs = ids(regenerated);
+          assert.equal(new Set(savedIDs).size, savedIDs.length, `${name}: saved case IDs`);
+          assert.equal(new Set(rebuiltIDs).size, rebuiltIDs.length, `${name}: regenerated case IDs`);
+          assert.deepEqual(rebuiltIDs, savedIDs, `${builder}/${name}: case IDs`);
+          const listed = catalog.filter(entry => entry.vector === `vectors/${name}`);
+          assert.deepEqual(listed.map(entry => entry.id).sort(), [...savedIDs].sort(),
+            `${name}: case catalog`);
+          const byID = new Map(listed.map(entry => [entry.id, entry]));
+          for (let index = 0; index < original.cases.length; index++) {
+            const saved = original.cases[index], rebuilt = regenerated.cases[index];
+            for (const key of ['expected', 'documentExpected', 'completeExpected']) {
+              if (!isDeepStrictEqual(rebuilt[key], saved[key])) {
+                failures.push(`${builder}/${saved.id}: ${key} differs`);
+              }
+            }
+            const expected = rebuilt.expected;
+            const overall = expected.overall ?? (expected.outcome === 'RETURNED' ? 'VALID' : undefined);
+            const listedCase = byID.get(rebuilt.id);
+            if (overall !== listedCase.overall || expected.reason !== listedCase.reason) {
+              failures.push(`${builder}/${rebuilt.id}: case catalog result differs`);
+            }
           }
         }
-        const expected = rebuilt.expected;
-        const overall = expected.overall ?? (expected.outcome === 'RETURNED' ? 'VALID' : undefined);
-        const listedCase = byID.get(rebuilt.id);
-        if (overall !== listedCase.overall || expected.reason !== listedCase.reason) {
-          failures.push(`${builder}/${rebuilt.id}: case catalog result differs`);
-        }
+      } catch (error) {
+        throw new Error(`${builder}: ${error.message.split('\n')[0]}`, { cause: error });
       }
-      if (replay.has(builder)) {
-        const result = spawnSync(process.execPath,
-          ['--test', join(scratch, 'reference', replay.get(builder))],
-          { cwd: scratch, encoding: 'utf8', timeout: 120_000 });
-        if (result.status !== 0) {
-          failures.push(`${builder}: regenerated ${replay.get(builder)} failed`);
-        } else {
-          replayPassed++;
-        }
-      }
-    } catch (error) {
-      throw new Error(`${builder}: ${error.message.split('\n')[0]}`, { cause: error });
     }
-    const savedEntry = join(savedEntries, name);
-    writeFileSync(savedEntry, readFileSync(join(root, 'vectors', name)));
-    renameSync(savedEntry, generatedPath);
+    if (group.proof) {
+      const result = spawnSync(process.execPath,
+        ['--test', join(scratch, 'reference', group.proof)],
+        { cwd: scratch, encoding: 'utf8', timeout: 120_000 });
+      if (result.status !== 0) {
+        failures.push(`${group.builders.join('+')}: regenerated ${group.proof} failed`);
+      } else {
+        replayPassed++;
+      }
+    }
+    for (const name of group.builders.flatMap(builder => registry.get(builder))) {
+      const savedEntry = join(savedEntries, name);
+      writeFileSync(savedEntry, readFileSync(join(root, 'vectors', name)));
+      renameSync(savedEntry, join(scratch, 'vectors', name));
+    }
   }
 } finally {
   const target = realpathSync(scratch);
@@ -110,5 +129,6 @@ try {
 }
 
 assert.deepEqual(failures, [], 'regenerated PQ vector case contracts');
-assert.equal(replayPassed, replay.size, 'required regenerated proof suites');
-console.log(`${builders.length} registered PQ vector generators preserve saved case contracts; ${replayPassed} regenerated proof suites passed`);
+assert.equal(replayPassed, groups.filter(group => group.proof).length,
+  'required regenerated proof suites');
+console.log(`${builders.length} registered PQ vector generators preserve case contracts across ${outputs.length} saved vectors; ${replayPassed} regenerated proof suites passed`);
