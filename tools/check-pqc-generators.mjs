@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync,
-  realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+  realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,6 +36,7 @@ const replay = new Map([
 ]);
 for (const builder of replay.keys()) assert(registry.has(builder), `${builder}: required proof replay`);
 const scratch = mkdtempSync(join(tmpdir(), 'mdoc-pqc-generators-'));
+const savedEntries = mkdtempSync(join(scratch, 'saved-'));
 const failures = [];
 let replayPassed = 0;
 
@@ -94,10 +95,11 @@ try {
         }
       }
     } catch (error) {
-      failures.push(`${builder}: ${error.message.split('\n')[0]}`);
-    } finally {
-      writeFileSync(generatedPath, readFileSync(join(root, 'vectors', name)));
+      throw new Error(`${builder}: ${error.message.split('\n')[0]}`, { cause: error });
     }
+    const savedEntry = join(savedEntries, name);
+    writeFileSync(savedEntry, readFileSync(join(root, 'vectors', name)));
+    renameSync(savedEntry, generatedPath);
   }
 } finally {
   const target = realpathSync(scratch);
