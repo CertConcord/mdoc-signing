@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "source": {
     "path": "vectors/pqc-base.json",
-    "sha256": "15ff52856759d48ef1bd8e22c5cf5cccd2f3a866fd98fa893e65489dc92ab48e",
+    "sha256": "faecaeb3bdebbf1dfd633a3c495a607ccae566c8bc2cb1d4881c5ec7d78e34b5",
     "case": "pqc-complete-ml-dsa-65"
   },
   "cases": [

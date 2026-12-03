@@ -60,6 +60,8 @@ The [presented-document entry](reference/holder-auth.mjs) combines complete docu
 
 The [selected PQ status-token verifier](reference/pq-status-token.mjs) is a synchronous, bounded helper for the externally selected status URI and issuer certificate. It checks the compact ML-DSA-65 JWS, exact URI and status index, an encoded-payload header without explicit b64 or crit, optional selected audience and not-before time, duplicate JSON members, 300-second lifetime and TTL, one-megabyte inflated list with complete zlib input consumption, and the historical state window. [Saved signed tokens](vectors/pq-status-token.json) include duplicate protected, claim and nested-list members whose signatures remain mathematically valid. [Zlib input vectors](vectors/pq-status-zlib.json) pair a valid signed list with a validly signed list carrying an ignored trailing byte. The complete document and presentation regressions use this same verifier through their status callbacks; issuer admission and evidence retrieval stay with the application policy.
 
+In the experimental default PQ status mode, the actual selected JWT signing leaf must be valid at the authenticated `iat`. [Leaf-time vectors](vectors/pq-status-leaf-iat.json) pair ML-DSA-65 signed tokens across the leaf certificate start and end boundaries, with direct, document and presentation outcomes.
+
 Run with Node.js 24.15 or later:
 
     npm run check

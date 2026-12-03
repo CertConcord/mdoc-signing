@@ -680,7 +680,7 @@
     { "id": "pqc-status-result-then-read-error", "overall": "INDETERMINATE", "reason": "MDOC_STATUS_UNAVAILABLE", "vector": "vectors/pqc-base.json", "scope": "A throwing then getter formerly escaped as a forged VALID outcome before status result snapshotting." },
     { "id": "pqc-reject-classic-status-token", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pqc-base.json" },
     { "id": "pqc-status-revoked", "overall": "INVALID", "reason": "MDOC_STATUS_REVOKED", "vector": "vectors/pqc-base.json" },
-    { "id": "pqc-status-stale", "overall": "INDETERMINATE", "reason": "MDOC_STATUS_STALE", "vector": "vectors/pqc-base.json" },
+    { "id": "pqc-status-stale", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pqc-base.json", "scope": "The signed token was issued before the selected PQ status signing leaf became valid." },
     { "id": "pqc-status-invalid-ttl", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pqc-base.json" },
     { "id": "pqc-issuer-not-admitted", "overall": "INVALID", "reason": "MDOC_ISSUER_AUTHORIZATION", "vector": "vectors/pqc-base.json" },
     { "id": "pqc-trust-anchor-missing", "overall": "INDETERMINATE", "reason": "MDOC_PQC_TRUST_ANCHOR_MISSING", "vector": "vectors/pqc-base.json" },
@@ -703,7 +703,7 @@
     { "id": "pqc-status-binding-wrong-sub", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pqc-status-binding.json", "scope": "Valid ML-DSA-65 status signature with a wrong subject URI." },
     { "id": "pqc-status-binding-wrong-iss", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pqc-status-binding.json", "scope": "Valid ML-DSA-65 status signature with an issuer URI rejected by this profile." },
     { "id": "pqc-status-binding-other-pq-signer", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pqc-status-binding.json", "scope": "Valid alternate ML-DSA-65 signature from a signer outside the selected issuer policy." },
-    { "id": "pqc-status-binding-ttl-stale-before-exp", "overall": "INDETERMINATE", "reason": "MDOC_STATUS_STALE", "vector": "vectors/pqc-status-binding.json", "scope": "Valid ML-DSA-65 token past the profile ttl gate while exp remains live." },
+    { "id": "pqc-status-binding-ttl-stale-before-exp", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pqc-status-binding.json", "scope": "A mathematically valid token issued before the selected signing leaf became valid is rejected before TTL classification." },
     { "id": "pqc-status-binding-bad-signature", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pqc-status-binding.json" },
     { "id": "pqc-issuer-canonical-protected", "overall": "VALID", "vector": "vectors/pqc-issuer-headers.json", "scope": "Low-level ML-DSA-65 issuer mathematics; no authority verdict." },
     { "id": "pqc-issuer-reordered-protected-signed", "overall": "VALID", "vector": "vectors/pqc-issuer-headers.json", "scope": "Same protected parameters and payload with a separately valid signature over received reversed-order bytes." },
@@ -886,10 +886,10 @@
     },
     {
       "id": "presented-pq-status-expired",
-      "overall": "INDETERMINATE",
-      "reason": "MDOC_STATUS_STALE",
+      "overall": "INVALID",
+      "reason": "MDOC_STATUS_INVALID",
       "vector": "vectors/pqc-presented-document.json",
-      "scope": "An authenticated expired ML-DSA-65 status token is stale."
+      "scope": "An authenticated token issued before the selected PQ status signing leaf became valid is rejected."
     },
     {
       "id": "presented-pq-status-uri-mismatch",
@@ -1214,6 +1214,11 @@
     { "id": "pq-status-token-selected-good", "overall": "VALID", "vector": "vectors/pq-status-token.json", "scope": "A selected ML-DSA-65 certificate verifies a signed, fresh status-list token covering the selected historical state time." },
     { "id": "pq-status-zlib-selected-good", "overall": "VALID", "vector": "vectors/pq-status-zlib.json", "scope": "A signed selected status list consumes its complete zlib input and covers the selected historical state time." },
     { "id": "pq-status-zlib-trailing-bytes", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pq-status-zlib.json", "scope": "A correctly signed status token with an extra byte after the zlib stream is rejected by the selected profile." },
+    { "id": "pq-status-leaf-before-not-before", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pq-status-leaf-iat.json", "scope": "A mathematically valid selected status token issued before its actual signing leaf becomes valid is rejected." },
+    { "id": "pq-status-leaf-in-window", "overall": "VALID", "vector": "vectors/pq-status-leaf-iat.json", "scope": "A selected status token issued inside the actual signing leaf certificate's validity interval is accepted." },
+    { "id": "pq-status-leaf-last-valid-second", "overall": "VALID", "vector": "vectors/pq-status-leaf-iat.json", "scope": "A selected status token issued one second before the signing leaf's validity end is accepted." },
+    { "id": "pq-status-leaf-at-not-after", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pq-status-leaf-iat.json", "scope": "A mathematically valid selected status token issued at the signing leaf's validity end is rejected." },
+    { "id": "pq-status-leaf-window-ttl-stale", "overall": "INDETERMINATE", "reason": "MDOC_STATUS_STALE", "vector": "vectors/pq-status-leaf-iat.json", "scope": "A token issued inside the signing leaf's valid interval remains stale when its TTL has elapsed before exp." },
     { "id": "pq-status-token-non-exact-certificate", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pq-status-token.json", "scope": "The verifier rejects a selected certificate with trailing bytes even when the status token signature is valid." },
     { "id": "pq-status-token-duplicate-protected-alg", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pq-status-token.json", "scope": "A mathematically valid JWS with two identical protected algorithm members is rejected." },
     { "id": "pq-status-token-escaped-duplicate-alg", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pq-status-token.json", "scope": "A signed protected header cannot hide a repeated algorithm label behind a Unicode escape." },
