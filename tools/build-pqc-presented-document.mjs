@@ -94,7 +94,7 @@ const cases = [
     expected: { overall: 'INVALID', reason: 'MDOC_DOCUMENT_SIGNATURE' },
     documentExpected: { overall: 'INVALID', reason: 'MDOC_DOCUMENT_SIGNATURE' } },
   { ...fromBase('pqc-status-stale'), id: 'presented-pq-status-expired',
-    expected: { overall: 'INDETERMINATE', reason: 'MDOC_STATUS_STALE' } },
+    expected: { overall: 'INVALID', reason: 'MDOC_STATUS_INVALID' } },
   { id: 'presented-pq-status-uri-mismatch', selectedStatusURI: 'https://issuer.example/pq/other-status',
     expected: { overall: 'INVALID', reason: 'MDOC_STATUS_INVALID' } },
   { id: 'presented-pq-status-signature-changed', statusEvidence: changedToken,
