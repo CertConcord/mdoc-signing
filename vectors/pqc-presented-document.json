@@ -110,7 +110,7 @@
       }
     },
     {
-      "id": "presented-pq-missing-status-document-signature-changed",
+      "id": "presented-pq-missing-status-document-bytes-changed",
       "combines": [
         "presented-pq-document-changed",
         "presented-pq-status-missing"
@@ -125,7 +125,7 @@
       }
     },
     {
-      "id": "presented-pq-missing-status-holder-signature-changed",
+      "id": "presented-pq-missing-status-holder-signature-bytes-changed",
       "combines": [
         "presented-pq-holder-signature-changed",
         "presented-pq-status-missing"
@@ -140,7 +140,7 @@
       }
     },
     {
-      "id": "presented-pq-missing-status-both-signatures-changed",
+      "id": "presented-pq-missing-status-document-bytes-and-holder-signature-bytes-changed",
       "combines": [
         "presented-pq-document-changed",
         "presented-pq-holder-signature-changed",

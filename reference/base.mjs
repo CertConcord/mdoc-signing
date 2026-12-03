@@ -212,6 +212,12 @@ function externalDecision(callback, input, code) {
   requireThat(snapshot && ['VALID', 'INVALID', 'INDETERMINATE', 'UNSUPPORTED'].includes(snapshot.overall), code + '_RESULT');
   return snapshot;
 }
+const selectedMissingStatusFailures = new WeakSet();
+export const isDeferredMissingStatusFailure = error => selectedMissingStatusFailures.has(error);
+function throwSelectedMissingStatus() {
+  try { requireThat(false, 'MDOC_STATUS_MISSING', 'INDETERMINATE'); }
+  catch (error) { selectedMissingStatusFailures.add(error); throw error; }
+}
 function verifySigningCredentialInternal(credential, {
   issuerKey, certificate, docType = SIGNING_DOCTYPE, namespace = SIGNING_NAMESPACE,
   profileID = BASE_PROFILE, documentKeyMode = 'INDEPENDENT_PQ', authorizeIssuer, resolveStatus,
@@ -385,8 +391,18 @@ export function verifySignedDocument(document, signature, credential, options) {
   } catch { throw new Error('Untrusted document inputs could not be copied'); }
   const { result: validated, pendingStatusMissing } =
     verifySigningCredentialInternal(retainedCredential, retainedOptions, true);
-  const documentSignature = verifyDocumentSignature(retainedSignature, retainedDocument, { credential: validated.credential, publicKey: validated.publicKey, requiredProtectedHeaders: retainedOptions.requiredProtectedHeaders });
-  if (pendingStatusMissing) requireThat(false, 'MDOC_STATUS_MISSING', 'INDETERMINATE');
+  let documentSignature;
+  try {
+    documentSignature = verifyDocumentSignature(retainedSignature, retainedDocument,
+      { credential: validated.credential, publicKey: validated.publicKey,
+        requiredProtectedHeaders: retainedOptions.requiredProtectedHeaders });
+  } catch (error) {
+    const failure = validationFailure(error);
+    if (!pendingStatusMissing ||
+      (failure?.overall === 'INVALID' && failure.reason === 'MDOC_DOCUMENT_SIGNATURE')) throw error;
+    requireThat(false, 'MDOC_STATUS_MISSING', 'INDETERMINATE');
+  }
+  if (pendingStatusMissing) throwSelectedMissingStatus();
   return { ...validated, documentSignature };
 }
 export function evaluateSignedDocument(...arguments_) {

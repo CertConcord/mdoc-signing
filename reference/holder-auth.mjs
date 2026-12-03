@@ -1,7 +1,7 @@
 import { verify, X509Certificate } from 'node:crypto';
 import { Tag, boundedCborView, decode, embedded, encode, encodeBounded, get } from './cbor.mjs';
 import { BASE_PROFILE, SIGNING_DOCTYPE, SIGNING_NAMESPACE, isLegacyClassicalProfile,
-  verifyIssuerSigned, verifySignedDocument } from './base.mjs';
+  isDeferredMissingStatusFailure, verifyIssuerSigned, verifySignedDocument } from './base.mjs';
 import { requireThat, validationFailure } from './errors.mjs';
 import { isNativeBuffer, nativeUint8Copy } from './native-bytes.mjs';
 
@@ -132,16 +132,20 @@ export function verifyPresentedSignedDocument(document, signature, credential,
   try {
     signed = verifySignedDocument(retainedDocument, retainedSignature, retainedCredential, selectedOptions);
   } catch (error) {
-    const failure = validationFailure(error);
-    if ((selectedOptions.profileID !== undefined && selectedOptions.profileID !== BASE_PROFILE) ||
-      failure?.overall !== 'INDETERMINATE' || failure.reason !== 'MDOC_STATUS_MISSING') throw error;
-    verifyHolderAuthentication(retainedDevice, retainedCredential, {
-      issuerKey: new X509Certificate(selectedOptions.certificate).publicKey,
-      certificate: selectedOptions.certificate,
-      at: selectedOptions.stateTime, sessionTranscript: retainedTranscript,
-      docType: selectedOptions.docType ?? SIGNING_DOCTYPE,
-      profileID: BASE_PROFILE,
-    });
+    if (!isDeferredMissingStatusFailure(error)) throw error;
+    try {
+      verifyHolderAuthentication(retainedDevice, retainedCredential, {
+        issuerKey: new X509Certificate(selectedOptions.certificate).publicKey,
+        certificate: selectedOptions.certificate,
+        at: selectedOptions.stateTime, sessionTranscript: retainedTranscript,
+        docType: selectedOptions.docType ?? SIGNING_DOCTYPE,
+        profileID: BASE_PROFILE,
+      });
+    } catch (holderError) {
+      const failure = validationFailure(holderError);
+      if (failure?.overall === 'INVALID' && failure.reason === 'MDOC_HOLDER_SIGNATURE')
+        throw holderError;
+    }
     throw error;
   }
   const holder = verifyHolderAuthentication(retainedDevice, signed.credential, {

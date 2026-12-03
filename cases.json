@@ -885,25 +885,25 @@
       "vector": "vectors/pqc-presented-document.json"
     },
     {
-      "id": "presented-pq-missing-status-document-signature-changed",
+      "id": "presented-pq-missing-status-document-bytes-changed",
       "overall": "INVALID",
       "reason": "MDOC_DOCUMENT_SIGNATURE",
       "vector": "vectors/pqc-presented-document.json",
-      "scope": "A damaged detached document signature is invalid even when the selected PQ status evidence is missing."
+      "scope": "The document bytes change while the original detached signature bytes remain fixed; their mathematical mismatch precedes a selected MISSING status result."
     },
     {
-      "id": "presented-pq-missing-status-holder-signature-changed",
+      "id": "presented-pq-missing-status-holder-signature-bytes-changed",
       "overall": "INVALID",
       "reason": "MDOC_HOLDER_SIGNATURE",
       "vector": "vectors/pqc-presented-document.json",
-      "scope": "A damaged session-bound holder proof is invalid after a sound document signature even when selected PQ status evidence is missing."
+      "scope": "The session-bound DeviceSignature bytes change while the document signature stays valid; the holder signature failure precedes a selected MISSING status result."
     },
     {
-      "id": "presented-pq-missing-status-both-signatures-changed",
+      "id": "presented-pq-missing-status-document-bytes-and-holder-signature-bytes-changed",
       "overall": "INVALID",
       "reason": "MDOC_DOCUMENT_SIGNATURE",
       "vector": "vectors/pqc-presented-document.json",
-      "scope": "The invalid detached document signature precedes an invalid holder signature when selected PQ status evidence is missing."
+      "scope": "Changed document bytes invalidate the retained detached signature, and changed DeviceSignature bytes invalidate the holder proof; the document signature failure precedes the holder failure."
     },
     {
       "id": "presented-pq-status-expired",
