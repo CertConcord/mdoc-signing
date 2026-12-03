@@ -38,12 +38,23 @@ const outputs = [...registry.values()].flat();
 assert.equal(new Set(outputs).size, outputs.length, 'unique PQ vector outputs');
 const catalog = JSON.parse(readFileSync(join(root, 'cases.json'), 'utf8')).cases;
 const replay = new Map([
-  ['build-pqc-vectors.mjs', 'pqc-profile.test.mjs'],
+  ['build-pqc-ca-key-role.mjs', 'pqc-ca-key-role.test.mjs'],
+  ['build-pqc-document-headers.mjs', 'pqc-document-headers.test.mjs'],
+  ['build-pqc-document-map-order.mjs', 'pqc-document-map-order.test.mjs'],
   ['build-pqc-external-status-nbf.mjs', 'pqc-external-status-nbf.test.mjs'],
-  ['build-pqc-status-binding.mjs', 'pqc-status-binding.test.mjs'],
+  ['build-pqc-holder-ca-key-role.mjs', 'pqc-holder-ca-key-role.test.mjs'],
+  ['build-pqc-holder-parameter-set.mjs', 'pqc-holder-parameter-set.test.mjs'],
+  ['build-pqc-identifiers.mjs', 'pqc-identifiers.test.mjs'],
+  ['build-pqc-intermediate-parameter-set.mjs', 'pqc-intermediate-parameter-set.test.mjs'],
+  ['build-pqc-issuer-ca-key-role.mjs', 'pqc-root-issuer-key-role.test.mjs'],
+  ['build-pqc-issuer-headers.mjs', 'pqc-issuer-headers.test.mjs'],
+  ['build-pqc-large-critical.mjs', 'document-large-critical.test.mjs'],
+  ['build-pqc-parameter-sets.mjs', 'pqc-parameter-sets.test.mjs'],
   ['build-pqc-presented-document.mjs', 'pqc-presented-document.test.mjs'],
   ['build-pqc-shared-intermediate-status.mjs', 'pqc-shared-intermediate-status.test.mjs'],
-  ['build-pqc-issuer-ca-key-role.mjs', 'pqc-root-issuer-key-role.test.mjs'],
+  ['build-pqc-status-binding.mjs', 'pqc-status-binding.test.mjs'],
+  ['build-pqc-status-history.mjs', 'pqc-profile.test.mjs'],
+  ['build-pqc-vectors.mjs', 'pqc-profile.test.mjs'],
   ['build-pq-status-leaf-iat.mjs', 'pq-status-leaf-iat.test.mjs'],
 ]);
 for (const builder of replay.keys()) assert(registry.has(builder), `${builder}: required proof replay`);
