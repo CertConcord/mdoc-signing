@@ -28,6 +28,7 @@ const registry = new Map([
   ['build-pqc-status-history.mjs', ['pqc-status-history.json']],
   ['build-pqc-vectors.mjs', ['pqc-base.json']],
   ['build-pq-status-token.mjs', ['pq-status-token.json', 'pq-status-zlib.json']],
+  ['build-pq-status-leaf-iat.mjs', ['pq-status-leaf-iat.json']],
   ['build-pq-status-validity-priority.mjs', ['pq-status-validity-priority.json']],
 ]);
 const builders = readdirSync(join(root, 'tools'))
@@ -43,6 +44,7 @@ const replay = new Map([
   ['build-pqc-presented-document.mjs', 'pqc-presented-document.test.mjs'],
   ['build-pqc-shared-intermediate-status.mjs', 'pqc-shared-intermediate-status.test.mjs'],
   ['build-pqc-issuer-ca-key-role.mjs', 'pqc-root-issuer-key-role.test.mjs'],
+  ['build-pq-status-leaf-iat.mjs', 'pq-status-leaf-iat.test.mjs'],
 ]);
 for (const builder of replay.keys()) assert(registry.has(builder), `${builder}: required proof replay`);
 const statusBuilders = ['build-pq-status-token.mjs', 'build-pq-status-validity-priority.mjs'];
