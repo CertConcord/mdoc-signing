@@ -255,8 +255,6 @@ export function verifyPqStatusToken(request, { selectedURI, selectedAudience,
     }
     if (Object.hasOwn(claims, 'nbf'))
       insist(safeTime(claims.nbf) && claims.nbf <= knowledgeTime);
-    if (knowledgeTime >= claims.exp || knowledgeTime - claims.iat >= claims.ttl)
-      return decision('STALE');
     insist(object(claims.status_list) && claims.status_list.bits === 1);
     const compressed = base64url(claims.status_list.lst);
     const inflated = inflateSync(compressed,
@@ -264,6 +262,8 @@ export function verifyPqStatusToken(request, { selectedURI, selectedAudience,
     insist(inflated.engine.bytesWritten === compressed.length);
     const list = inflated.buffer;
     insist(index < list.length * 8);
+    if (knowledgeTime >= claims.exp || knowledgeTime - claims.iat >= claims.ttl)
+      return decision('STALE');
     if (stateTime < claims.iat || stateTime >= claims.exp) return decision('UNKNOWN');
     return decision(list[index >> 3] & (1 << (index & 7)) ?
       'REVOKED' : 'GOOD', 'ML-DSA-65');

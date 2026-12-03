@@ -60,7 +60,8 @@ test('selected status signer has a valid synthetic ML-DSA path', () => {
   assert(selectedLeaf.verify(selectedRoot.publicKey));
   assert.equal(selectedLeaf.issuer, selectedRoot.subject);
 });
-const selectedCases = [selectedTokens, load('pq-status-zlib')]
+const selectedCases = [selectedTokens, load('pq-status-zlib'),
+  load('pq-status-validity-priority')]
   .flatMap(corpus => corpus.cases.map(entry => ({ corpus, entry })));
 for (const { corpus, entry } of selectedCases)
   test(`signed selected status token: ${entry.id}`, () => {

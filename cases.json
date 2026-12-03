@@ -1268,6 +1268,18 @@
     { "id": "shared-intermediate-status-cert-expired-at-knowledge", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pqc-shared-intermediate-status.json", "scope": "The status leaf must remain valid at the selected knowledge time." },
     { "id": "shared-intermediate-history-uncovered", "overall": "INDETERMINATE", "reason": "MDOC_STATUS_UNKNOWN", "vector": "vectors/pqc-shared-intermediate-status.json", "scope": "A valid token issued after the selected state time leaves its historical status unknown." },
     { "id": "shared-intermediate-status-leaf-used-for-document", "overall": "INVALID", "reason": "MDOC_ISSUER_AUTHORIZATION", "vector": "vectors/pqc-shared-intermediate-status.json", "scope": "The status-signing leaf cannot issue the document credential under the shared intermediate." },
-    { "id": "shared-intermediate-wrong-status-identity", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pqc-shared-intermediate-status.json", "scope": "A correctly signed token with another status issuer identity cannot establish the selected list state." }
+    { "id": "shared-intermediate-wrong-status-identity", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pqc-shared-intermediate-status.json", "scope": "A correctly signed token with another status issuer identity cannot establish the selected list state." },
+    { "id": "pq-status-list-current-valid", "overall": "VALID", "vector": "vectors/pq-status-validity-priority.json" },
+    { "id": "pq-status-list-current-bits-two", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pq-status-validity-priority.json" },
+    { "id": "pq-status-list-current-invalid-zlib", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pq-status-validity-priority.json" },
+    { "id": "pq-status-list-current-index-outside-list", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pq-status-validity-priority.json" },
+    { "id": "pq-status-list-ttl-cutoff-valid", "overall": "INDETERMINATE", "reason": "MDOC_STATUS_STALE", "vector": "vectors/pq-status-validity-priority.json" },
+    { "id": "pq-status-list-ttl-cutoff-bits-two", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pq-status-validity-priority.json" },
+    { "id": "pq-status-list-ttl-cutoff-invalid-zlib", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pq-status-validity-priority.json" },
+    { "id": "pq-status-list-ttl-cutoff-index-outside-list", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pq-status-validity-priority.json" },
+    { "id": "pq-status-list-exp-cutoff-valid", "overall": "INDETERMINATE", "reason": "MDOC_STATUS_STALE", "vector": "vectors/pq-status-validity-priority.json" },
+    { "id": "pq-status-list-exp-cutoff-bits-two", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pq-status-validity-priority.json" },
+    { "id": "pq-status-list-exp-cutoff-invalid-zlib", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pq-status-validity-priority.json" },
+    { "id": "pq-status-list-exp-cutoff-index-outside-list", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pq-status-validity-priority.json" }
   ]
 }
