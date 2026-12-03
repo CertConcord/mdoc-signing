@@ -1,22 +1,43 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, lstatSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync,
+  realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const registry = new Map([
+  ['build-pqc-ca-key-role.mjs', 'pqc-ca-key-role.json'],
+  ['build-pqc-document-headers.mjs', 'pqc-document-headers.json'],
+  ['build-pqc-document-map-order.mjs', 'pqc-document-map-order.json'],
+  ['build-pqc-holder-ca-key-role.mjs', 'pqc-holder-ca-key-role.json'],
+  ['build-pqc-holder-parameter-set.mjs', 'pqc-holder-parameter-set.json'],
+  ['build-pqc-identifiers.mjs', 'pqc-identifiers.json'],
+  ['build-pqc-intermediate-parameter-set.mjs', 'pqc-intermediate-parameter-set.json'],
+  ['build-pqc-issuer-headers.mjs', 'pqc-issuer-headers.json'],
+  ['build-pqc-large-critical.mjs', 'pqc-document-large-critical.json'],
+  ['build-pqc-parameter-sets.mjs', 'pqc-parameter-sets.json'],
+  ['build-pqc-presented-document.mjs', 'pqc-presented-document.json'],
+  ['build-pqc-status-binding.mjs', 'pqc-status-binding.json'],
+  ['build-pqc-status-history.mjs', 'pqc-status-history.json'],
+  ['build-pqc-vectors.mjs', 'pqc-base.json'],
+]);
 const builders = readdirSync(join(root, 'tools'))
   .filter(name => /^build-pqc-.*\.mjs$/.test(name)).sort();
+assert.deepEqual(builders, [...registry.keys()].sort(), 'required PQ vector generators');
+assert.equal(new Set(registry.values()).size, registry.size, 'unique PQ vector outputs');
 const catalog = JSON.parse(readFileSync(join(root, 'cases.json'), 'utf8')).cases;
 const replay = new Map([
   ['build-pqc-vectors.mjs', 'pqc-profile.test.mjs'],
   ['build-pqc-status-binding.mjs', 'pqc-status-binding.test.mjs'],
   ['build-pqc-presented-document.mjs', 'pqc-presented-document.test.mjs'],
 ]);
+for (const builder of replay.keys()) assert(registry.has(builder), `${builder}: required proof replay`);
 const scratch = mkdtempSync(join(tmpdir(), 'mdoc-pqc-generators-'));
 const failures = [];
+let replayPassed = 0;
 
 try {
   cpSync(join(root, 'package.json'), join(scratch, 'package.json'));
@@ -27,12 +48,17 @@ try {
     const script = readFileSync(join(root, 'tools', builder), 'utf8');
     const targets = [...script.matchAll(/writeFileSync\(new URL\('\.\.\/vectors\/([a-z0-9-]+\.json)'/g)];
     assert.equal(targets.length, 1, `${builder}: one vector output required`);
-    const name = targets[0][1];
+    const name = registry.get(builder);
+    assert.equal(targets[0][1], name, `${builder}: registered vector output`);
     const original = JSON.parse(readFileSync(join(root, 'vectors', name), 'utf8'));
     const generatedPath = join(scratch, 'vectors', name);
     try {
+      unlinkSync(generatedPath);
       execFileSync(process.execPath, [join(scratch, 'tools', builder)],
         { cwd: scratch, timeout: 120_000, stdio: 'pipe' });
+      assert(existsSync(generatedPath), `${builder}: output not written`);
+      const output = lstatSync(generatedPath);
+      assert(output.isFile() && !output.isSymbolicLink(), `${builder}: ordinary output file required`);
       const regenerated = JSON.parse(readFileSync(generatedPath, 'utf8'));
       const ids = vector => vector.cases.map(entry => entry.id);
       const savedIDs = ids(original), rebuiltIDs = ids(regenerated);
@@ -63,6 +89,8 @@ try {
           { cwd: scratch, encoding: 'utf8', timeout: 120_000 });
         if (result.status !== 0) {
           failures.push(`${builder}: regenerated ${replay.get(builder)} failed`);
+        } else {
+          replayPassed++;
         }
       }
     } catch (error) {
@@ -80,4 +108,5 @@ try {
 }
 
 assert.deepEqual(failures, [], 'regenerated PQ vector case contracts');
-console.log(`${builders.length} PQ vector generators preserve saved case contracts; ${replay.size} regenerated proof suites passed`);
+assert.equal(replayPassed, replay.size, 'required regenerated proof suites');
+console.log(`${builders.length} registered PQ vector generators preserve saved case contracts; ${replayPassed} regenerated proof suites passed`);
