@@ -90,6 +90,20 @@ try {
           assert.equal(new Set(savedIDs).size, savedIDs.length, `${name}: saved case IDs`);
           assert.equal(new Set(rebuiltIDs).size, rebuiltIDs.length, `${name}: regenerated case IDs`);
           assert.deepEqual(rebuiltIDs, savedIDs, `${builder}/${name}: case IDs`);
+          if (original.fixtures !== undefined || regenerated.fixtures !== undefined) {
+            for (const [label, vector] of [['saved', original], ['regenerated', regenerated]]) {
+              assert(Array.isArray(vector.fixtures), `${name}: ${label} fixtures`);
+              const fixtureIDs = vector.fixtures.map(fixture => fixture.id);
+              assert.equal(new Set(fixtureIDs).size, fixtureIDs.length,
+                `${name}: ${label} fixture IDs`);
+              for (const entry of vector.cases)
+                assert(fixtureIDs.includes(entry.fixture),
+                  `${name}/${entry.id}: ${label} fixture exists`);
+            }
+            assert.deepEqual(regenerated.cases.map(entry => entry.fixture),
+              original.cases.map(entry => entry.fixture),
+              `${builder}/${name}: selected case fixtures`);
+          }
           const listed = catalog.filter(entry => entry.vector === `vectors/${name}`);
           assert.deepEqual(listed.map(entry => entry.id).sort(), [...savedIDs].sort(),
             `${name}: case catalog`);
