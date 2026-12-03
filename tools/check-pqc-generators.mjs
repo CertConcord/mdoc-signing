@@ -21,6 +21,7 @@ const registry = new Map([
   ['build-pqc-large-critical.mjs', ['pqc-document-large-critical.json']],
   ['build-pqc-parameter-sets.mjs', ['pqc-parameter-sets.json']],
   ['build-pqc-presented-document.mjs', ['pqc-presented-document.json']],
+  ['build-pqc-shared-intermediate-status.mjs', ['pqc-shared-intermediate-status.json']],
   ['build-pqc-status-binding.mjs', ['pqc-status-binding.json']],
   ['build-pqc-status-history.mjs', ['pqc-status-history.json']],
   ['build-pqc-vectors.mjs', ['pqc-base.json']],
@@ -38,6 +39,7 @@ const replay = new Map([
   ['build-pqc-external-status-nbf.mjs', 'pqc-external-status-nbf.test.mjs'],
   ['build-pqc-status-binding.mjs', 'pqc-status-binding.test.mjs'],
   ['build-pqc-presented-document.mjs', 'pqc-presented-document.test.mjs'],
+  ['build-pqc-shared-intermediate-status.mjs', 'pqc-shared-intermediate-status.test.mjs'],
 ]);
 for (const builder of replay.keys()) assert(registry.has(builder), `${builder}: required proof replay`);
 const statusBuilders = ['build-pq-status-token.mjs', 'build-pq-status-validity-priority.mjs'];
