@@ -57,8 +57,17 @@ const token = (protectedJson, payloadJson) => {
   return input.toString() + '.' + signature.toString('base64url');
 };
 const invalid = { overall: 'INVALID', reason: 'MDOC_STATUS_INVALID' };
+const selectedGoodToken = token(header, payload);
+const notBeforeToken = token(header, payload.replace('"ttl":300',
+  '"ttl":300,"nbf":' + (at + 1)));
 const cases = [
-  { id: 'pq-status-token-selected-good', evidence: token(header, payload),
+  { id: 'pq-status-token-selected-good', evidence: selectedGoodToken,
+    expected: { overall: 'VALID' }, status: 'GOOD', nativeMath: true },
+  { id: 'pq-status-token-no-nbf-knowledge-plus-one', evidence: selectedGoodToken,
+    knowledgeTime: at + 1,
+    expected: { overall: 'VALID' }, status: 'GOOD', nativeMath: true },
+  { id: 'pq-status-token-no-nbf-knowledge-plus-two', evidence: selectedGoodToken,
+    knowledgeTime: at + 2,
     expected: { overall: 'VALID' }, status: 'GOOD', nativeMath: true },
   { id: 'pq-status-token-duplicate-protected-alg',
     evidence: token('{"alg":"ML-DSA-65","alg":"ML-DSA-65","typ":"statuslist+jwt"}', payload),
@@ -93,9 +102,14 @@ const cases = [
     selectedAudience: 'https://selected.example/rp',
     expected: { overall: 'VALID' }, status: 'GOOD', nativeMath: true },
   { id: 'pq-status-token-not-before-knowledge',
-    evidence: token(header, payload.replace('"ttl":300',
-      '"ttl":300,"nbf":' + (at + 1))),
+    evidence: notBeforeToken,
     expected: invalid, status: 'INVALID', nativeMath: true },
+  { id: 'pq-status-token-nbf-at-knowledge', evidence: notBeforeToken,
+    knowledgeTime: at + 1,
+    expected: { overall: 'VALID' }, status: 'GOOD', nativeMath: true },
+  { id: 'pq-status-token-nbf-before-knowledge', evidence: notBeforeToken,
+    knowledgeTime: at + 2,
+    expected: { overall: 'VALID' }, status: 'GOOD', nativeMath: true },
   { id: 'pq-status-token-after-state', evidence: token(header,
     payload.replace('"iat":' + (at - 10), '"iat":' + (at + 10))
       .replace('"exp":' + (at + 290), '"exp":' + (at + 300))),
