@@ -222,6 +222,7 @@ export function verifyPqStatusToken(request, { selectedURI, selectedAudience,
       safeTime(claims.iat) && safeTime(claims.exp) && claims.exp > claims.iat &&
       claims.exp - claims.iat <= 300 && claims.iat <= knowledgeTime &&
       safeTime(claims.ttl) && claims.ttl > 0 && claims.ttl <= 300);
+    if (!external) insist(activeAt(statusLeaf.certificate, claims.iat));
     if (external) {
       insist(activeAt(external.root.certificate, claims.iat) &&
         activeAt(external.root.certificate, knowledgeTime) &&
