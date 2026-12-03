@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { verify, X509Certificate } from 'node:crypto';
-import { evaluateSignedDocument } from './base.mjs';
-import { decode } from './cbor.mjs';
-import { evaluatePresentedSignedDocument, verifyPresentedSignedDocument } from './holder-auth.mjs';
+import { evaluateSignedDocument, verifySigningCredential } from './base.mjs';
+import { decode, encode } from './cbor.mjs';
+import { evaluatePresentedSignedDocument, verifyHolderAuthentication,
+  verifyPresentedSignedDocument } from './holder-auth.mjs';
+import { validationFailure } from './errors.mjs';
 import { verifyPqStatusToken } from './pq-status-token.mjs';
 
 const vectors = JSON.parse(readFileSync(new URL('../vectors/pqc-presented-document.json', import.meta.url)));
@@ -48,11 +50,177 @@ function evaluate(item, selected = {}) {
     bytes(selected.sessionTranscript ?? item.sessionTranscript), options(item));
 }
 
+function selectedCase(entry) {
+  const sources = (entry.combines ?? []).map(id => {
+    const source = vectors.cases.find(candidate => candidate.id === id);
+    assert(source && !source.combines, `Missing fixed case: ${id}`);
+    return source;
+  });
+  return Object.assign({}, entry.fixture === 'headerFixture' ? vectors.headerFixture : base,
+    ...sources, entry);
+}
+
+test('fixed combinations distinguish document bytes from DeviceSignature bytes', () => {
+  const changedDocument = selectedCase(vectors.cases.find(value =>
+    value.id === 'presented-pq-document-changed'));
+  const changedHolder = selectedCase(vectors.cases.find(value =>
+    value.id === 'presented-pq-holder-signature-changed'));
+  assert.notEqual(changedDocument.document, base.document);
+  assert.equal(changedDocument.signature, base.signature);
+  assert.equal(changedDocument.deviceSigned, base.deviceSigned);
+  assert.equal(changedHolder.document, base.document);
+  assert.equal(changedHolder.signature, base.signature);
+  assert.equal(changedHolder.sessionTranscript, base.sessionTranscript);
+  const original = decode(bytes(base.deviceSigned)).get('deviceAuth').get('deviceSignature');
+  const changed = decode(bytes(changedHolder.deviceSigned)).get('deviceAuth').get('deviceSignature');
+  assert.deepEqual(changed[0], original[0]);
+  assert.notDeepEqual(changed[3], original[3]);
+});
+
 for (const entry of vectors.cases) test('serialized presented PQ chain: ' + entry.id, () => {
-  const item = { ...(entry.fixture === 'headerFixture' ? vectors.headerFixture : base), ...entry };
+  const item = selectedCase(entry);
   const result = evaluate(item);
   assert.deepEqual({ overall: result.overall,
     ...(result.reason ? { reason: result.reason } : {}) }, entry.expected);
+});
+
+for (const entry of vectors.cases.filter(value => value.combines))
+  test('selected missing status and signed proof priority: ' + entry.id, () => {
+    const item = selectedCase(entry);
+    for (const kind of ['document', 'presentation']) {
+      const selected = options(item);
+      let authorizationCalls = 0, statusCalls = 0;
+      const authorize = selected.authorizeIssuer, resolve = selected.resolveStatus;
+      selected.authorizeIssuer = request => { authorizationCalls++; return authorize(request); };
+      selected.resolveStatus = request => { statusCalls++; return resolve(request); };
+      const result = kind === 'document' ?
+        evaluateSignedDocument(bytes(item.document), bytes(item.signature),
+          bytes(item.credential), selected) :
+        evaluatePresentedSignedDocument(bytes(item.document), bytes(item.signature),
+          bytes(item.credential), bytes(item.deviceSigned),
+          bytes(item.sessionTranscript), selected);
+      const expected = kind === 'document' ? entry.documentExpected : entry.expected;
+      assert.deepEqual({ overall: result.overall,
+        ...(result.reason ? { reason: result.reason } : {}) }, expected);
+      assert.equal(authorizationCalls, 1);
+      assert.equal(statusCalls, 1);
+    }
+  });
+
+test('issuer authorization remains ahead of missing status and both proof signatures', () => {
+  const item = selectedCase(vectors.cases.find(value =>
+    value.id === 'presented-pq-missing-status-document-bytes-and-holder-signature-bytes-changed'));
+  for (const kind of ['document', 'presentation']) {
+    const selected = options(item);
+    let authorizationCalls = 0, statusCalls = 0;
+    selected.authorizeIssuer = () => { authorizationCalls++; return { overall: 'INVALID' }; };
+    selected.resolveStatus = () => { statusCalls++; return { overall: 'INDETERMINATE', status: 'MISSING' }; };
+    const result = kind === 'document' ?
+      evaluateSignedDocument(bytes(item.document), bytes(item.signature),
+        bytes(item.credential), selected) :
+      evaluatePresentedSignedDocument(bytes(item.document), bytes(item.signature),
+        bytes(item.credential), bytes(item.deviceSigned), bytes(item.sessionTranscript), selected);
+    assert.deepEqual({ overall: result.overall, reason: result.reason },
+      { overall: 'INVALID', reason: 'MDOC_ISSUER_AUTHORIZATION' });
+    assert.equal(authorizationCalls, 1);
+    assert.equal(statusCalls, 0);
+  }
+});
+
+test('standalone holder verification still reports a changed DeviceSignature', () => {
+  const item = selectedCase(vectors.cases.find(value =>
+    value.id === 'presented-pq-missing-status-holder-signature-bytes-changed'));
+  const selected = options(item);
+  let failure;
+  try {
+    verifyHolderAuthentication(bytes(item.deviceSigned), bytes(item.credential), {
+      issuerKey: selected.issuerKey, certificate: selected.certificate,
+      at: item.stateTime, sessionTranscript: bytes(item.sessionTranscript),
+      profileID: item.profileID,
+    });
+  } catch (error) { failure = validationFailure(error); }
+  assert.deepEqual(failure, { overall: 'INVALID', reason: 'MDOC_HOLDER_SIGNATURE' });
+});
+
+test('standalone signing credential retains missing-status classification', () => {
+  const item = selectedCase(vectors.cases.find(value =>
+    value.id === 'presented-pq-status-missing'));
+  let failure;
+  try { verifySigningCredential(bytes(item.credential), options(item)); }
+  catch (error) { failure = validationFailure(error); }
+  assert.deepEqual(failure, { overall: 'INDETERMINATE', reason: 'MDOC_STATUS_MISSING' });
+});
+
+test('an unconfigured status resolver does not defer either proof failure', () => {
+  const item = selectedCase(vectors.cases.find(value =>
+    value.id === 'presented-pq-missing-status-document-bytes-and-holder-signature-bytes-changed'));
+  for (const resolveStatus of [undefined, null]) {
+    const selected = options(item);
+    selected.resolveStatus = resolveStatus;
+    const document = evaluateSignedDocument(bytes(item.document), bytes(item.signature),
+      bytes(item.credential), selected);
+    const presentation = evaluatePresentedSignedDocument(bytes(item.document), bytes(item.signature),
+      bytes(item.credential), bytes(item.deviceSigned), bytes(item.sessionTranscript), selected);
+    for (const result of [document, presentation])
+      assert.deepEqual({ overall: result.overall, reason: result.reason },
+        { overall: 'INDETERMINATE', reason: 'MDOC_STATUS_MISSING' });
+  }
+});
+
+test('selected missing status yields only to a wrong document signature', () => {
+  const item = selectedCase({ fixture: 'headerFixture',
+    combines: ['presented-pq-status-missing'], requiredProtectedHeaders: undefined });
+  const selected = options(item);
+  const document = evaluateSignedDocument(bytes(item.document), bytes(item.signature),
+    bytes(item.credential), selected);
+  const presentation = evaluatePresentedSignedDocument(bytes(item.document), bytes(item.signature),
+    bytes(item.credential), bytes(item.deviceSigned), bytes(item.sessionTranscript), selected);
+  for (const result of [document, presentation])
+    assert.deepEqual({ overall: result.overall, reason: result.reason },
+      { overall: 'INDETERMINATE', reason: 'MDOC_STATUS_MISSING' });
+
+  const changedHolder = selectedCase(vectors.cases.find(value =>
+    value.id === 'presented-pq-holder-signature-changed'));
+  const combined = evaluatePresentedSignedDocument(bytes(item.document), bytes(item.signature),
+    bytes(item.credential), bytes(changedHolder.deviceSigned), bytes(item.sessionTranscript), selected);
+  assert.deepEqual({ overall: combined.overall, reason: combined.reason },
+    { overall: 'INDETERMINATE', reason: 'MDOC_STATUS_MISSING' });
+
+  const cose = decode(bytes(item.signature));
+  const headers = decode(cose[0]);
+  headers.set(1, -9999);
+  cose[0] = encode(headers);
+  const unsupported = evaluateSignedDocument(bytes(item.document), encode(cose),
+    bytes(item.credential), selected);
+  assert.deepEqual({ overall: unsupported.overall, reason: unsupported.reason },
+    { overall: 'INDETERMINATE', reason: 'MDOC_STATUS_MISSING' });
+});
+
+test('selected missing status yields only to a wrong holder signature', () => {
+  const item = selectedCase(vectors.cases.find(value => value.id === 'presented-pq-status-missing'));
+  const signed = decode(bytes(item.deviceSigned));
+  const auth = signed.get('deviceAuth');
+  auth.delete('deviceSignature');
+  auth.set('deviceMac', Buffer.alloc(1));
+  const result = evaluatePresentedSignedDocument(bytes(item.document), bytes(item.signature),
+    bytes(item.credential), encode(signed), bytes(item.sessionTranscript), options(item));
+  assert.deepEqual({ overall: result.overall, reason: result.reason },
+    { overall: 'INDETERMINATE', reason: 'MDOC_STATUS_MISSING' });
+});
+
+test('other status results retain priority over document and holder failures', () => {
+  const revoked = selectedCase({ combines: ['presented-pq-document-changed',
+    'presented-pq-status-revoked'] });
+  const stale = selectedCase({ fixture: 'headerFixture', combines: ['presented-pq-holder-signature-changed',
+    'presented-pq-status-ttl-stale'] });
+  const documentResult = evaluateSignedDocument(bytes(revoked.document), bytes(revoked.signature),
+    bytes(revoked.credential), options(revoked));
+  assert.deepEqual({ overall: documentResult.overall, reason: documentResult.reason },
+    { overall: 'INVALID', reason: 'MDOC_STATUS_REVOKED' });
+  const result = evaluatePresentedSignedDocument(bytes(stale.document), bytes(stale.signature),
+    bytes(stale.credential), bytes(stale.deviceSigned), bytes(stale.sessionTranscript), options(stale));
+  assert.deepEqual({ overall: result.overall, reason: result.reason },
+    { overall: 'INDETERMINATE', reason: 'MDOC_STATUS_STALE' });
 });
 
 for (const entry of historicalStatusVectors.cases) test('signed PQ status time window: ' + entry.id, () => {
