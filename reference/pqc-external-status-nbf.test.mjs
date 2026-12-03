@@ -89,6 +89,8 @@ function expectedResult(actual) {
 for (const item of vectors.cases) test('external status NBF: ' + item.id, () => {
   const directCounts = { statusAuthorization: 0 };
   const direct = selectedStatus(item, directCounts);
+  assert.equal(direct.request.stateTime, vectors.stateTime);
+  assert.equal(direct.request.knowledgeTime, item.knowledgeTime);
   const tokenResult = verifyPqStatusToken(direct.request, {
     selectedURI: vectors.trust.selectedURI,
     externalStatusIssuer: direct.externalStatusIssuer,
@@ -121,6 +123,8 @@ for (const item of vectors.cases) test('external status NBF: ' + item.id, () => 
       },
       resolveStatus(request) {
         counts.statusResolution++;
+        assert.equal(request.stateTime, vectors.stateTime);
+        assert.equal(request.knowledgeTime, item.knowledgeTime);
         return verifyPqStatusToken(request, {
           selectedURI: vectors.trust.selectedURI,
           externalStatusIssuer: selected.externalStatusIssuer,
