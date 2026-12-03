@@ -91,7 +91,7 @@ add('pqc-reject-classic-status-token', { statusEvidence: classicalStatusToken(),
   classicalStatusPublicKey: hex(spki(classicalStatusSigner.publicKey)) }, 'INVALID', 'MDOC_STATUS_INVALID');
 add('pqc-status-revoked', { statusEvidence: statusToken(true) }, 'INVALID', 'MDOC_STATUS_REVOKED');
 add('pqc-status-stale', { statusEvidence: statusToken(false, { iat: at - 400, exp: at - 100 }) },
-  'INDETERMINATE', 'MDOC_STATUS_STALE');
+  'INVALID', 'MDOC_STATUS_INVALID');
 add('pqc-status-invalid-ttl', { statusEvidence: statusToken(false, { ttl: 0 }) }, 'INVALID', 'MDOC_STATUS_INVALID');
 add('pqc-issuer-not-admitted', { policy: 'issuer-not-admitted' }, 'INVALID', 'MDOC_ISSUER_AUTHORIZATION');
 add('pqc-trust-anchor-missing', { trustAnchorCertificate: null }, 'INDETERMINATE', 'MDOC_PQC_TRUST_ANCHOR_MISSING');
