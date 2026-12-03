@@ -24,6 +24,7 @@ for (const entry of vectors.cases)
 const at = (certificate, time) =>
   certificate.validFromDate.getTime() / 1000 <= time &&
   time < certificate.validToDate.getTime() / 1000;
+const knowledgeTimeFor = (entry, fixture) => entry.knowledgeTime ?? fixture.knowledgeTime;
 const outcome = value => ({ overall: value.overall,
   ...(value.reason ? { reason: value.reason } :
     value.status && value.overall !== 'VALID' ?
@@ -61,9 +62,10 @@ for (const fixture of vectors.fixtures) {
       assert.equal(claims[1].iat, leaf.validToDate.getTime() / 1000);
       const stale = cases.find(item => item.id === 'pq-status-leaf-window-ttl-stale');
       const staleClaims = JSON.parse(Buffer.from(stale.evidence.split('.')[1], 'base64url'));
+      const knowledgeTime = knowledgeTimeFor(stale, fixture);
       assert(at(leaf, staleClaims.iat));
-      assert(staleClaims.iat + staleClaims.ttl <= fixture.knowledgeTime);
-      assert(fixture.knowledgeTime < staleClaims.exp);
+      assert(staleClaims.iat + staleClaims.ttl <= knowledgeTime);
+      assert(knowledgeTime < staleClaims.exp);
     } else {
       assert.equal(claims[0].iat, leaf.validFromDate.getTime() / 1000 - 10);
     }
@@ -73,7 +75,7 @@ for (const fixture of vectors.fixtures) {
     const [protectedPart, payloadPart, signaturePart] = entry.evidence.split('.');
     assert(verify(null, Buffer.from(protectedPart + '.' + payloadPart),
       leaf.publicKey, Buffer.from(signaturePart, 'base64url')));
-    const knowledgeTime = entry.knowledgeTime ?? fixture.knowledgeTime;
+    const knowledgeTime = knowledgeTimeFor(entry, fixture);
     const stateTime = entry.stateTime ?? fixture.stateTime;
     const result = verifyPqStatusToken({ evidence: entry.evidence,
       reference: fixture.reference, certificate, stateTime, knowledgeTime,
