@@ -8,9 +8,23 @@ import { verifyPqStatusToken } from './pq-status-token.mjs';
 
 const vectors = JSON.parse(readFileSync(new URL('../vectors/pq-status-leaf-iat.json', import.meta.url)));
 const bytes = hex => Buffer.from(hex, 'hex');
+const fixtureByCase = new Map([
+  ['pq-status-leaf-before-not-before', 'leaf-start'],
+  ['pq-status-leaf-in-window', 'leaf-start'],
+  ['pq-status-leaf-last-valid-second', 'leaf-end'],
+  ['pq-status-leaf-at-not-after', 'leaf-end'],
+  ['pq-status-leaf-window-ttl-stale', 'leaf-end'],
+]);
+assert.deepEqual(vectors.fixtures.map(fixture => fixture.id).sort(),
+  ['leaf-end', 'leaf-start']);
+assert.equal(vectors.cases.length, fixtureByCase.size);
+assert.equal(new Set(vectors.cases.map(entry => entry.id)).size, fixtureByCase.size);
+for (const entry of vectors.cases)
+  assert.equal(entry.fixture, fixtureByCase.get(entry.id), `${entry.id}: selected fixture`);
 const at = (certificate, time) =>
   certificate.validFromDate.getTime() / 1000 <= time &&
   time < certificate.validToDate.getTime() / 1000;
+const knowledgeTimeFor = (entry, fixture) => entry.knowledgeTime ?? fixture.knowledgeTime;
 const outcome = value => ({ overall: value.overall,
   ...(value.reason ? { reason: value.reason } :
     value.status && value.overall !== 'VALID' ?
@@ -31,8 +45,11 @@ for (const fixture of vectors.fixtures) {
     assert(!leaf.ca && leaf.verify(root.publicKey));
     assert.equal(leaf.issuer, root.subject);
     assert(at(root, fixture.stateTime) && at(leaf, fixture.stateTime));
-    const claims = cases.slice(0, 2).map(item => JSON.parse(Buffer.from(
-      item.evidence.split('.')[1], 'base64url')));
+    const boundaryIDs = fixture.id === 'leaf-start' ?
+      ['pq-status-leaf-before-not-before', 'pq-status-leaf-in-window'] :
+      ['pq-status-leaf-last-valid-second', 'pq-status-leaf-at-not-after'];
+    const claims = boundaryIDs.map(id => JSON.parse(Buffer.from(
+      cases.find(item => item.id === id).evidence.split('.')[1], 'base64url')));
     const withoutIat = claims.map(({ iat: ignored, ...rest }) => rest);
     assert.deepEqual(withoutIat[0], withoutIat[1]);
     assert(claims[0].iat < claims[1].iat);
@@ -43,6 +60,12 @@ for (const fixture of vectors.fixtures) {
     if (fixture.id === 'leaf-end') {
       assert.equal(claims[0].iat, leaf.validToDate.getTime() / 1000 - 1);
       assert.equal(claims[1].iat, leaf.validToDate.getTime() / 1000);
+      const stale = cases.find(item => item.id === 'pq-status-leaf-window-ttl-stale');
+      const staleClaims = JSON.parse(Buffer.from(stale.evidence.split('.')[1], 'base64url'));
+      const knowledgeTime = knowledgeTimeFor(stale, fixture);
+      assert(at(leaf, staleClaims.iat));
+      assert(staleClaims.iat + staleClaims.ttl <= knowledgeTime);
+      assert(knowledgeTime < staleClaims.exp);
     } else {
       assert.equal(claims[0].iat, leaf.validFromDate.getTime() / 1000 - 10);
     }
@@ -52,7 +75,7 @@ for (const fixture of vectors.fixtures) {
     const [protectedPart, payloadPart, signaturePart] = entry.evidence.split('.');
     assert(verify(null, Buffer.from(protectedPart + '.' + payloadPart),
       leaf.publicKey, Buffer.from(signaturePart, 'base64url')));
-    const knowledgeTime = entry.knowledgeTime ?? fixture.knowledgeTime;
+    const knowledgeTime = knowledgeTimeFor(entry, fixture);
     const stateTime = entry.stateTime ?? fixture.stateTime;
     const result = verifyPqStatusToken({ evidence: entry.evidence,
       reference: fixture.reference, certificate, stateTime, knowledgeTime,
