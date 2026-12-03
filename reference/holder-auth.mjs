@@ -128,7 +128,22 @@ export function verifyPresentedSignedDocument(document, signature, credential,
       documentKeyMode, authorizeIssuer, resolveStatus, stateTime, knowledgeTime,
       statusEvidence, trustAnchorCertificate, requiredProtectedHeaders, allowLegacyClassical };
   } catch { throw new Error('Untrusted presentation inputs could not be copied'); }
-  const signed = verifySignedDocument(retainedDocument, retainedSignature, retainedCredential, selectedOptions);
+  let signed;
+  try {
+    signed = verifySignedDocument(retainedDocument, retainedSignature, retainedCredential, selectedOptions);
+  } catch (error) {
+    const failure = validationFailure(error);
+    if ((selectedOptions.profileID !== undefined && selectedOptions.profileID !== BASE_PROFILE) ||
+      failure?.overall !== 'INDETERMINATE' || failure.reason !== 'MDOC_STATUS_MISSING') throw error;
+    verifyHolderAuthentication(retainedDevice, retainedCredential, {
+      issuerKey: new X509Certificate(selectedOptions.certificate).publicKey,
+      certificate: selectedOptions.certificate,
+      at: selectedOptions.stateTime, sessionTranscript: retainedTranscript,
+      docType: selectedOptions.docType ?? SIGNING_DOCTYPE,
+      profileID: BASE_PROFILE,
+    });
+    throw error;
+  }
   const holder = verifyHolderAuthentication(retainedDevice, signed.credential, {
     issuerKey: new X509Certificate(signed.certificateBytes).publicKey,
     certificate: signed.certificateBytes,

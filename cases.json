@@ -885,6 +885,27 @@
       "vector": "vectors/pqc-presented-document.json"
     },
     {
+      "id": "presented-pq-missing-status-document-signature-changed",
+      "overall": "INVALID",
+      "reason": "MDOC_DOCUMENT_SIGNATURE",
+      "vector": "vectors/pqc-presented-document.json",
+      "scope": "A damaged detached document signature is invalid even when the selected PQ status evidence is missing."
+    },
+    {
+      "id": "presented-pq-missing-status-holder-signature-changed",
+      "overall": "INVALID",
+      "reason": "MDOC_HOLDER_SIGNATURE",
+      "vector": "vectors/pqc-presented-document.json",
+      "scope": "A damaged session-bound holder proof is invalid after a sound document signature even when selected PQ status evidence is missing."
+    },
+    {
+      "id": "presented-pq-missing-status-both-signatures-changed",
+      "overall": "INVALID",
+      "reason": "MDOC_DOCUMENT_SIGNATURE",
+      "vector": "vectors/pqc-presented-document.json",
+      "scope": "The invalid detached document signature precedes an invalid holder signature when selected PQ status evidence is missing."
+    },
+    {
       "id": "presented-pq-status-expired",
       "overall": "INVALID",
       "reason": "MDOC_STATUS_INVALID",

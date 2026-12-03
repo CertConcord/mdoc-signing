@@ -212,12 +212,12 @@ function externalDecision(callback, input, code) {
   requireThat(snapshot && ['VALID', 'INVALID', 'INDETERMINATE', 'UNSUPPORTED'].includes(snapshot.overall), code + '_RESULT');
   return snapshot;
 }
-export function verifySigningCredential(credential, {
+function verifySigningCredentialInternal(credential, {
   issuerKey, certificate, docType = SIGNING_DOCTYPE, namespace = SIGNING_NAMESPACE,
   profileID = BASE_PROFILE, documentKeyMode = 'INDEPENDENT_PQ', authorizeIssuer, resolveStatus,
   stateTime, knowledgeTime, statusEvidence, trustAnchorCertificate,
   allowLegacyClassical = false,
-} = {}) {
+} = {}, deferMissingStatus = false) {
   requireThat(integer(stateTime) && integer(knowledgeTime) && stateTime <= knowledgeTime, 'MDOC_VALIDATION_TIME');
   const retainedStatusEvidence = statusEvidence === undefined ? undefined : copy(statusEvidence);
   const validated = verifyIssuerSigned(credential, { issuerKey, certificate, docType, at: stateTime, allowPartial: false });
@@ -277,9 +277,16 @@ export function verifySigningCredential(credential, {
   requireThat(typeof decision.status === 'string' && Object.hasOwn(outcomes, decision.status) &&
     outcomes[decision.status] === decision.overall, 'MDOC_STATUS_RESULT');
   if (pqProfile && decision.status === 'GOOD') requireThat(decision.algorithm === 'ML-DSA-65', 'MDOC_PQC_STATUS_REQUIRED');
-  requireThat(decision.overall === 'VALID', 'MDOC_STATUS_' + decision.status, decision.overall);
-  return { ...validated, overall: 'VALID', signingClaims: claims, publicKey, documentKeyMode, status: decision,
-    authorization, pqPath, representationHash: hash('sha512', validated.credential) };
+  const pendingStatusMissing = deferMissingStatus && pqProfile && decision.status === 'MISSING';
+  if (!pendingStatusMissing)
+    requireThat(decision.overall === 'VALID', 'MDOC_STATUS_' + decision.status, decision.overall);
+  return { result: { ...validated, overall: decision.overall, signingClaims: claims, publicKey, documentKeyMode,
+    status: decision, authorization, pqPath, representationHash: hash('sha512', validated.credential) },
+    pendingStatusMissing };
+}
+
+export function verifySigningCredential(credential, options) {
+  return verifySigningCredentialInternal(credential, options).result;
 }
 
 function signatureParameters(document, { credential, publicKey, requiredProtectedHeaders = new Map() }) {
@@ -376,8 +383,10 @@ export function verifySignedDocument(document, signature, credential, options) {
       documentKeyMode, authorizeIssuer, resolveStatus, stateTime,
       knowledgeTime, allowLegacyClassical };
   } catch { throw new Error('Untrusted document inputs could not be copied'); }
-  const validated = verifySigningCredential(retainedCredential, retainedOptions);
+  const { result: validated, pendingStatusMissing } =
+    verifySigningCredentialInternal(retainedCredential, retainedOptions, true);
   const documentSignature = verifyDocumentSignature(retainedSignature, retainedDocument, { credential: validated.credential, publicKey: validated.publicKey, requiredProtectedHeaders: retainedOptions.requiredProtectedHeaders });
+  if (pendingStatusMissing) requireThat(false, 'MDOC_STATUS_MISSING', 'INDETERMINATE');
   return { ...validated, documentSignature };
 }
 export function evaluateSignedDocument(...arguments_) {
