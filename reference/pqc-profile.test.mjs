@@ -70,7 +70,7 @@ for (const entry of vectors.cases) test('serialized complete PQ profile: ' + ent
   assert.deepEqual({ overall: actual.overall, ...(actual.reason ? { reason: actual.reason } : {}) }, entry.expected);
 });
 
-for (const entry of historicalStatusVectors.cases.slice(0, 2))
+for (const entry of historicalStatusVectors.cases)
   test('complete PQ profile adapter historical window: ' + entry.id, () => {
     const vector = { ...historicalStatusVectors.base, ...entry };
     const actual = evaluateSignedDocument(bytes(vector.document), bytes(vector.signature),

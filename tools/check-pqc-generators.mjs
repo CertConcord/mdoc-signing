@@ -38,17 +38,30 @@ const outputs = [...registry.values()].flat();
 assert.equal(new Set(outputs).size, outputs.length, 'unique PQ vector outputs');
 const catalog = JSON.parse(readFileSync(join(root, 'cases.json'), 'utf8')).cases;
 const replay = new Map([
-  ['build-pqc-vectors.mjs', 'pqc-profile.test.mjs'],
+  ['build-pqc-ca-key-role.mjs', 'pqc-ca-key-role.test.mjs'],
+  ['build-pqc-document-headers.mjs', 'pqc-document-headers.test.mjs'],
+  ['build-pqc-document-map-order.mjs', 'pqc-document-map-order.test.mjs'],
   ['build-pqc-external-status-nbf.mjs', 'pqc-external-status-nbf.test.mjs'],
-  ['build-pqc-status-binding.mjs', 'pqc-status-binding.test.mjs'],
+  ['build-pqc-holder-ca-key-role.mjs', 'pqc-holder-ca-key-role.test.mjs'],
+  ['build-pqc-holder-parameter-set.mjs', 'pqc-holder-parameter-set.test.mjs'],
+  ['build-pqc-identifiers.mjs', 'pqc-identifiers.test.mjs'],
+  ['build-pqc-intermediate-parameter-set.mjs', 'pqc-intermediate-parameter-set.test.mjs'],
+  ['build-pqc-issuer-ca-key-role.mjs', 'pqc-root-issuer-key-role.test.mjs'],
+  ['build-pqc-issuer-headers.mjs', 'pqc-issuer-headers.test.mjs'],
+  ['build-pqc-large-critical.mjs', 'document-large-critical.test.mjs'],
+  ['build-pqc-parameter-sets.mjs', 'pqc-parameter-sets.test.mjs'],
   ['build-pqc-presented-document.mjs', 'pqc-presented-document.test.mjs'],
   ['build-pqc-shared-intermediate-status.mjs', 'pqc-shared-intermediate-status.test.mjs'],
-  ['build-pqc-issuer-ca-key-role.mjs', 'pqc-root-issuer-key-role.test.mjs'],
+  ['build-pqc-status-binding.mjs', 'pqc-status-binding.test.mjs'],
+  ['build-pqc-status-history.mjs', 'pqc-profile.test.mjs'],
+  ['build-pqc-vectors.mjs', 'pqc-profile.test.mjs'],
   ['build-pq-status-leaf-iat.mjs', 'pq-status-leaf-iat.test.mjs'],
 ]);
-for (const builder of replay.keys()) assert(registry.has(builder), `${builder}: required proof replay`);
 const statusBuilders = ['build-pq-status-token.mjs', 'build-pq-status-validity-priority.mjs'];
 for (const builder of statusBuilders) assert(registry.has(builder), `${builder}: required status generator`);
+assert.deepEqual([...replay.keys()].sort(),
+  builders.filter(builder => !statusBuilders.includes(builder)),
+  'every independently regenerated PQ vector group has a proof replay');
 const groups = [
   ...[...registry.keys()].filter(builder => !statusBuilders.includes(builder))
     .map(builder => ({ builders: [builder], proof: replay.get(builder) })),
@@ -56,6 +69,9 @@ const groups = [
 ];
 assert.deepEqual(groups.flatMap(group => group.builders).sort(), builders,
   'each PQ vector generator has one regeneration group');
+assert(groups.every(group => typeof group.proof === 'string' && group.proof.length > 0),
+  'every regeneration group has a proof test file');
+const proofFileCount = new Set(groups.map(group => group.proof)).size;
 const scratch = mkdtempSync(join(tmpdir(), 'mdoc-pqc-generators-'));
 const savedEntries = mkdtempSync(join(scratch, 'saved-'));
 const failures = [];
@@ -127,15 +143,13 @@ try {
         throw new Error(`${builder}: ${error.message.split('\n')[0]}`, { cause: error });
       }
     }
-    if (group.proof) {
-      const result = spawnSync(process.execPath,
-        ['--test', join(scratch, 'reference', group.proof)],
-        { cwd: scratch, encoding: 'utf8', timeout: 120_000 });
-      if (result.status !== 0) {
-        failures.push(`${group.builders.join('+')}: regenerated ${group.proof} failed`);
-      } else {
-        replayPassed++;
-      }
+    const result = spawnSync(process.execPath,
+      ['--test', join(scratch, 'reference', group.proof)],
+      { cwd: scratch, encoding: 'utf8', timeout: 120_000 });
+    if (result.status !== 0) {
+      failures.push(`${group.builders.join('+')}: regenerated ${group.proof} failed`);
+    } else {
+      replayPassed++;
     }
     for (const name of group.builders.flatMap(builder => registry.get(builder))) {
       const savedEntry = join(savedEntries, name);
@@ -152,6 +166,5 @@ try {
 }
 
 assert.deepEqual(failures, [], 'regenerated PQ vector case contracts');
-assert.equal(replayPassed, groups.filter(group => group.proof).length,
-  'required regenerated proof suites');
-console.log(`${builders.length} registered PQ vector generators preserve case contracts across ${outputs.length} saved vectors; ${replayPassed} regenerated proof suites passed`);
+assert.equal(replayPassed, groups.length, 'required regenerated proof replays');
+console.log(`${builders.length} registered PQ vector generators preserve case contracts across ${outputs.length} saved vectors; ${replayPassed} regenerated proof replays across ${proofFileCount} distinct test files passed`);
