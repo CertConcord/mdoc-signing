@@ -3,7 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { issueIssuerSigned, prepareDocumentSignature, SIGNING_NAMESPACE } from '../reference/base.mjs';
+import { SIGNING_NAMESPACE } from '../reference/base.mjs';
+import { issueFixtureIssuerSigned as issueIssuerSigned, prepareFixtureDocumentSignature as prepareDocumentSignature } from './legacy-classical.mjs';
 
 // One-time public fixture generation. Private keys remain in memory or a
 // transient local certificate directory and are never published.

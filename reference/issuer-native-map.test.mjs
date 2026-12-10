@@ -10,7 +10,7 @@ const vectors = JSON.parse(readFileSync(new URL('../vectors/issuer-native-map.js
 const certificate = Buffer.from(vectors.fixture.certificate, 'hex');
 const privateKey = createPrivateKey({ key: vectors.fixture.issuerPrivateJWK, format: 'jwk' });
 const issuerKey = createPublicKey(privateKey);
-const holderJWK = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).publicKey.export({ format: 'jwk' });
+const holderJWK = generateKeyPairSync('ml-dsa-65').publicKey.export({ format: 'jwk' });
 const signed = Math.ceil(new X509Certificate(certificate).validFromDate.getTime() / 1000) + 1;
 const validFrom = signed + 1;
 const validUntil = signed + 1000;
@@ -66,5 +66,5 @@ for (const row of vectors.cases) test('issuer native Map: ' + row.id, () => {
     signed, validFrom, validUntil });
   const facts = verifyIssuerSigned(credential, { issuerKey, certificate, at: validFrom });
   assert.equal(facts.claims.get('test').get('claim'), 'value');
-  assert.equal(facts.issuerAlgorithm, -7);
+  assert.equal(facts.issuerAlgorithm, -49);
 });

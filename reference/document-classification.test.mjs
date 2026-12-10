@@ -24,6 +24,12 @@ for (const vector of vectors.cases) test('serialized detached result: ' + vector
     const result = verifyDocumentSignature(signature, document, options);
     assert.deepEqual(result.tbs, tbs);
     assert.deepEqual(result.signature, value[3]);
+    // ES256 detached signatures stay verifiable; preparation signs ML-DSA only.
+    if (selected.algorithm === -7) {
+      assert.throws(() => prepareDocumentSignature(document, options),
+        { code: 'MDOC_DOCUMENT_ALGORITHM', overall: 'UNSUPPORTED' });
+      return;
+    }
     const prepared = prepareDocumentSignature(document, options);
     assert.equal(prepared.algorithm, selected.algorithm);
     assert.deepEqual(prepared.tbs, tbs);

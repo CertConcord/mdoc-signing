@@ -1,11 +1,12 @@
 import { createHash, generateKeyPairSync, sign, X509Certificate } from 'node:crypto';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, realpathSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { deflateSync } from 'node:zlib';
-import { issueIssuerSigned, prepareDocumentSignature, BASE_PROFILE, SIGNING_NAMESPACE } from '../reference/base.mjs';
+import { SIGNING_NAMESPACE } from '../reference/base.mjs';
 import { encode, decode, get, embedded, unembed, Tag } from '../reference/cbor.mjs';
+import { issueFixtureIssuerSigned as issueIssuerSigned, prepareFixtureDocumentSignature as prepareDocumentSignature } from './legacy-classical.mjs';
 
 // Generates synthetic fixtures through Node crypto and OpenSSL. No private key
 // is published, and tests consume only the committed serialized public vectors.
@@ -15,6 +16,8 @@ const run = args => execFileSync(openssl, args, { cwd: temporary, stdio: ['ignor
 const ec = () => generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 const sha512 = bytes => createHash('sha512').update(bytes).digest();
 const publicBytes = key => key.export({ format: 'der', type: 'spki' });
+// The committed corpus is the historical v2 profile family; v3 vectors live in pqc-*.json.
+const LEGACY_PQ_PROFILE = 'MDOC-SIGNING-PERSON-PQ-v2';
 try {
   const root = ec(), issuer = ec(), holder = ec(), documentKey = generateKeyPairSync('ml-dsa-65');
   for (const [name, pair] of [['root', root], ['issuer', issuer]]) writeFileSync(join(temporary, name + '.key'), pair.privateKey.export({ format: 'pem', type: 'pkcs8' }));
@@ -30,7 +33,7 @@ try {
   const baseClaims = {
     subject_id: Buffer.alloc(32, 1), credential_id: Buffer.alloc(32, 2), issuer: 'https://issuer.example/',
     signing_key: publicBytes(documentKey.publicKey), signing_key_id: sha512(publicBytes(documentKey.publicKey)),
-    document_key_mode: 'INDEPENDENT_PQ', allowed_purposes: ['DOCUMENT_SIGN'], profile_id: BASE_PROFILE,
+    document_key_mode: 'INDEPENDENT_PQ', allowed_purposes: ['DOCUMENT_SIGN'], profile_id: LEGACY_PQ_PROFILE,
     status: { status_list: { uri: statusURI, idx: 1 } },
   };
   const mint = (claims = baseClaims, holderJWK = holder.publicKey.export({ format: 'jwk' })) => issueIssuerSigned({ namespaces: { [SIGNING_NAMESPACE]: claims }, holderJWK, certificate, privateKey: issuer.privateKey, signed: at, validFrom: at, validUntil: at + 3600 });
@@ -47,7 +50,7 @@ try {
     return header + '.' + payload + '.' + sign('sha256', Buffer.from(header + '.' + payload), { key: issuer.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
   }
   const credential = mint(), signature = signedDocument(credential), token = statusToken();
-  const base = { credential: credential.toString('hex'), signature: signature.toString('hex'), document: document.toString('hex'), certificate: certificate.toString('hex'), statusEvidence: token, profileID: BASE_PROFILE, documentKeyMode: 'INDEPENDENT_PQ', stateTime: at, knowledgeTime: at };
+  const base = { credential: credential.toString('hex'), signature: signature.toString('hex'), document: document.toString('hex'), certificate: certificate.toString('hex'), statusEvidence: token, profileID: LEGACY_PQ_PROFILE, documentKeyMode: 'INDEPENDENT_PQ', stateTime: at, knowledgeTime: at };
   const cases = [];
   const add = (id, patch, overall, reason) => cases.push({ id, ...base, ...patch, expected: { overall, ...(reason ? { reason } : {}) } });
   const credPatch = bytes => ({ credential: bytes.toString('hex'), signature: signedDocument(bytes).toString('hex') });
@@ -60,7 +63,7 @@ try {
   };
   add('independent-ml-dsa-65', {}, 'VALID');
   for (const [id, mode, pair, profileID] of [
-    ['independent-ml-dsa-87', 'INDEPENDENT_PQ', generateKeyPairSync('ml-dsa-87'), BASE_PROFILE],
+    ['independent-ml-dsa-87', 'INDEPENDENT_PQ', generateKeyPairSync('ml-dsa-87'), LEGACY_PQ_PROFILE],
     ['explicit-device-document-key', 'DEVICE_KEY', holder, 'MDOC-SIGNING-PERSON-DEVICE-v2'],
     ['explicit-associated-document-key', 'PASSKEY_KEY', ec(), 'MDOC-SIGNING-PERSON-ASSOCIATED-v2'],
   ]) {
@@ -112,14 +115,13 @@ try {
   const substitutedCredential = mint();
   add('original-credential-bytes-required', { credential: substitutedCredential.toString('hex') }, 'INVALID', 'MDOC_DOCUMENT_PROTECTED_HEADERS');
   const unknownHeader = decode(signature), documentHeaders = decode(unknownHeader[0]); documentHeaders.set(2, ['urn:unknown:critical']); unknownHeader[0] = encode(documentHeaders);
-  add('unknown-document-critical-header', { signature: encode(unknownHeader).toString('hex') }, 'INVALID', 'MDOC_DOCUMENT_PROTECTED_HEADERS');
+  add('unknown-document-critical-header', { signature: encode(unknownHeader).toString('hex') }, 'INVALID', 'MDOC_DOCUMENT_SIGNATURE');
   const presentationHeaders = encode(new Map([[1, -7]]));
   const presentationPayload = encode(embedded(['DeviceAuthentication', [null, null, Buffer.alloc(32)], SIGNING_NAMESPACE, embedded(new Map())]));
   const presentationSignature = sign('sha256', encode(['Signature1', presentationHeaders, Buffer.alloc(0), presentationPayload]), { key: holder.privateKey, dsaEncoding: 'ieee-p1363' });
-  add('presentation-reinterpreted-as-signature', { signature: encode([presentationHeaders, new Map(), null, presentationSignature]).toString('hex') }, 'INVALID', 'MDOC_DOCUMENT_PROTECTED_HEADERS');
+  add('presentation-reinterpreted-as-signature', { signature: encode([presentationHeaders, new Map(), null, presentationSignature]).toString('hex') }, 'INVALID', 'MDOC_DOCUMENT_ALGORITHM_MISMATCH');
   const result = { schemaVersion: 1, profile: 'mdoc-signing-draft-02', trust: { rootCertificate: rootCertificate.toString('hex'), issuer: baseClaims.issuer, statusURI }, cases };
-  const output = new URL('../vectors/', import.meta.url); mkdirSync(output, { recursive: true });
-  writeFileSync(new URL('base.json', output), JSON.stringify(result, null, 2) + '\n');
+  writeFileSync(new URL('../vectors/base.json', import.meta.url), JSON.stringify(result, null, 2) + '\n');
 } finally {
   const resolved = realpathSync(temporary), parent = realpathSync(tmpdir()) + sep;
   if (!resolved.startsWith(parent) || !resolved.split(sep).at(-1).startsWith('mdoc-signing-vectors-')) throw new Error('Unexpected temporary path');

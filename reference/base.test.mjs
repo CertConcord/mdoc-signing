@@ -76,12 +76,12 @@ test('validation snapshots all signed inputs before calling external policy', ()
   assert.equal(verifySignedDocument(document, signature, credential, options).overall, 'VALID');
 });
 test('external application critical headers are exact, signed, and mandatory', () => {
-  const keys = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const keys = generateKeyPairSync('ml-dsa-65');
   const document = Buffer.from('document'), credential = Buffer.from(vectors.cases[0].credential, 'hex');
   const requiredProtectedHeaders = new Map([['urn:example:intent:2', Buffer.alloc(64, 1)]]);
   const options = { credential, publicKey: keys.publicKey, requiredProtectedHeaders };
   const prepared = prepareDocumentSignature(document, options);
-  const signature = prepared.finish(sign('sha256', prepared.tbs, { key: keys.privateKey, dsaEncoding: 'ieee-p1363' }));
+  const signature = prepared.finish(sign(null, prepared.tbs, keys.privateKey));
   verifyDocumentSignature(signature, document, options);
   assert.throws(() => verifyDocumentSignature(signature, document, { ...options, requiredProtectedHeaders: new Map() }), { code: 'MDOC_DOCUMENT_PROTECTED_HEADERS' });
   requiredProtectedHeaders.get('urn:example:intent:2').fill(0);

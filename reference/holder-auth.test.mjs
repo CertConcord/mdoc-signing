@@ -116,7 +116,8 @@ test('holder preparation requires exact profile selection for classical keys', (
     profileID: 'MDOC-SIGNING-PERSON-PQ-v2' }), { code: 'MDOC_HOLDER_PROFILE_UNSUPPORTED' });
   assert.throws(() => prepareHolderAuthentication(transcript, { holderPublicKey: holder.publicKey,
     profileID: 'MDOC-SIGNING-PERSON-PQ-v4', allowLegacyClassical: true }), { code: 'MDOC_HOLDER_PROFILE_UNSUPPORTED' });
-  const prepared = prepareHolderAuthentication(transcript, { holderPublicKey: holder.publicKey,
-    profileID: 'MDOC-SIGNING-PERSON-PQ-v2', allowLegacyClassical: true });
-  assert.deepEqual(decode(prepared.tbs)[1], encode(new Map([[1, -7]])));
+  // v2 ES256 proofs are verification-only: an explicit historical selection still signs nothing.
+  assert.throws(() => prepareHolderAuthentication(transcript, { holderPublicKey: holder.publicKey,
+    profileID: 'MDOC-SIGNING-PERSON-PQ-v2', allowLegacyClassical: true }),
+  { code: 'MDOC_HOLDER_PROFILE_UNSUPPORTED', overall: 'UNSUPPORTED' });
 });

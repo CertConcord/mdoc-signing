@@ -4,6 +4,7 @@ import { BASE_PROFILE, SIGNING_DOCTYPE, SIGNING_NAMESPACE, isLegacyClassicalProf
   isDeferredMissingStatusFailure, verifyIssuerSigned, verifySignedDocument } from './base.mjs';
 import { requireThat, validationFailure } from './errors.mjs';
 import { isNativeBuffer, nativeUint8Copy } from './native-bytes.mjs';
+import { requireClassicalCoverage } from './classical-deadline.mjs';
 
 const same = (a, b) => Buffer.isBuffer(a) && Buffer.isBuffer(b) && a.equals(b);
 const emptyNameSpaces = () => embedded(new Map());
@@ -31,22 +32,20 @@ function signatureInput(sessionTranscript, docType, nameSpaces, receivedProtecte
 
 // This selected proof carries no device namespace claims. The caller supplies the
 // exact session transcript and is responsible for its challenge and freshness.
+// Preparation produces v3 ML-DSA-65 proofs only; v2 ES256 proofs are verification-only.
 export function prepareHolderAuthentication(sessionTranscript, { holderPublicKey, docType = SIGNING_DOCTYPE,
-  profileID = BASE_PROFILE, allowLegacyClassical = false } = {}) {
+  profileID = BASE_PROFILE } = {}) {
   const algorithm = holderAlgorithm(holderPublicKey);
   requireThat(algorithm, 'MDOC_HOLDER_KEY');
-  requireThat(profileID === BASE_PROFILE || (allowLegacyClassical === true && isLegacyClassicalProfile(profileID)),
-    'MDOC_HOLDER_PROFILE_UNSUPPORTED', 'UNSUPPORTED');
-  requireThat(profileID === BASE_PROFILE ? algorithm === -49 : algorithm === -7,
-    profileID === BASE_PROFILE ? 'MDOC_HOLDER_PQC_REQUIRED' : 'MDOC_LEGACY_AUTHENTICATION_REQUIRED');
+  requireThat(profileID === BASE_PROFILE, 'MDOC_HOLDER_PROFILE_UNSUPPORTED', 'UNSUPPORTED');
+  requireThat(algorithm === -49, 'MDOC_HOLDER_PQC_REQUIRED');
   const nameSpaces = emptyNameSpaces(), headers = protectedBytes(algorithm);
   const tbs = signatureInput(sessionTranscript, docType, nameSpaces, headers);
   return { tbs: nativeUint8Copy(tbs), finish(signature) {
     requireThat(isNativeBuffer(signature), 'MDOC_HOLDER_SIGNATURE');
     const retainedSignature = nativeUint8Copy(signature);
     requireThat(retainedSignature.length === signatureLength(algorithm) &&
-      verify(algorithm === -7 ? 'sha256' : null, tbs,
-        algorithm === -7 ? { key: holderPublicKey, dsaEncoding: 'ieee-p1363' } : holderPublicKey, retainedSignature), 'MDOC_HOLDER_SIGNATURE');
+      verify(null, tbs, holderPublicKey, retainedSignature), 'MDOC_HOLDER_SIGNATURE');
     return encode({ nameSpaces, deviceAuth: { deviceSignature: [headers, new Map(), null, retainedSignature] } });
   } };
 }
@@ -55,7 +54,7 @@ export function prepareHolderAuthentication(sessionTranscript, { holderPublicKey
 // credential status and the document-signing key's detached COSE signature.
 export function verifyHolderAuthentication(deviceSigned, credential, {
   issuerKey, certificate, at, sessionTranscript, docType = SIGNING_DOCTYPE,
-  profileID = BASE_PROFILE, allowLegacyClassical = false,
+  profileID = BASE_PROFILE, allowLegacyClassical = false, classicalDeadline, classicalCoverage,
 } = {}) {
   requireThat(isNativeBuffer(deviceSigned) && isNativeBuffer(credential), 'MDOC_HOLDER_BYTES');
   requireThat(isNativeBuffer(sessionTranscript), 'MDOC_SESSION_TRANSCRIPT');
@@ -64,7 +63,7 @@ export function verifyHolderAuthentication(deviceSigned, credential, {
   const retainedCredential = nativeUint8Copy(boundedCborView(credential));
   const retainedTranscript = nativeUint8Copy(boundedCborView(sessionTranscript));
   const facts = verifyIssuerSigned(retainedCredential,
-    { issuerKey, certificate, at, docType });
+    { issuerKey, certificate, at, docType, classicalDeadline, classicalCoverage });
   requireThat(facts.claims.get(SIGNING_NAMESPACE)?.get('profile_id') === profileID, 'MDOC_HOLDER_PROFILE');
   requireThat(profileID === BASE_PROFILE || (allowLegacyClassical === true && isLegacyClassicalProfile(profileID)),
     'MDOC_HOLDER_PROFILE_UNSUPPORTED', 'UNSUPPORTED');
@@ -95,7 +94,10 @@ export function verifyHolderAuthentication(deviceSigned, credential, {
     verify(algorithm === -7 ? 'sha256' : null, tbs,
       algorithm === -7 ? { key: facts.holderPublicKey, dsaEncoding: 'ieee-p1363' } : facts.holderPublicKey, cose[3]), 'MDOC_HOLDER_SIGNATURE');
   requireThat(same(cose[0], protectedBytes(algorithm)), 'MDOC_HOLDER_HEADERS');
-  return { issuerFacts: facts, holderProof: { tbs, signature: nativeUint8Copy(cose[3]) } };
+  const holderCoverage = algorithm === -7 ? requireClassicalCoverage({ deadline: classicalDeadline,
+    coverage: classicalCoverage, at, algorithm: 'ES256', role: 'HOLDER_SIGNATURE', signature: cose[3] }) : undefined;
+  return { issuerFacts: facts, holderProof: { tbs, signature: nativeUint8Copy(cose[3]),
+    ...(holderCoverage ? { classicalCoverage: holderCoverage } : {}) } };
 }
 
 // Compose document admission and a presentation proof over the same retained
@@ -123,10 +125,12 @@ export function verifyPresentedSignedDocument(document, signature, credential,
     const configuredStatus = options.statusEvidence;
     const statusEvidence = configuredStatus === undefined ? undefined : decode(encodeBounded(configuredStatus));
     const { issuerKey, docType, namespace, profileID, documentKeyMode,
-      authorizeIssuer, resolveStatus, stateTime, knowledgeTime, allowLegacyClassical } = options;
+      authorizeIssuer, resolveStatus, stateTime, knowledgeTime, allowLegacyClassical,
+      classicalDeadline, classicalCoverage } = options;
     selectedOptions = { issuerKey, certificate, docType, namespace, profileID,
       documentKeyMode, authorizeIssuer, resolveStatus, stateTime, knowledgeTime,
-      statusEvidence, trustAnchorCertificate, requiredProtectedHeaders, allowLegacyClassical };
+      statusEvidence, trustAnchorCertificate, requiredProtectedHeaders, allowLegacyClassical,
+      classicalDeadline, classicalCoverage };
   } catch { throw new Error('Untrusted presentation inputs could not be copied'); }
   let signed;
   try {
@@ -148,6 +152,10 @@ export function verifyPresentedSignedDocument(document, signature, credential,
     }
     throw error;
   }
+  // The document entry already judged the ES256 issuerAuth deadline; reuse that coverage
+  // so the caller's callback runs once per signature.
+  const issuerCoverage = signed.classicalCoverage?.find(item => item.role === 'ISSUER_AUTH');
+  const callerCoverage = selectedOptions.classicalCoverage;
   const holder = verifyHolderAuthentication(retainedDevice, signed.credential, {
     issuerKey: new X509Certificate(signed.certificateBytes).publicKey,
     certificate: signed.certificateBytes,
@@ -155,6 +163,10 @@ export function verifyPresentedSignedDocument(document, signature, credential,
     docType: selectedOptions.docType ?? SIGNING_DOCTYPE,
     profileID: selectedOptions.profileID ?? BASE_PROFILE,
     allowLegacyClassical: selectedOptions.allowLegacyClassical,
+    classicalDeadline: selectedOptions.classicalDeadline,
+    classicalCoverage: input => input.role === 'ISSUER_AUTH' ?
+      issuerCoverage && { signatureHash: issuerCoverage.signatureHash, coverUpperBound: issuerCoverage.coverUpperBound } :
+      typeof callerCoverage === 'function' ? callerCoverage(input) : undefined,
   });
   return { ...signed, holderProof: holder.holderProof };
 }
