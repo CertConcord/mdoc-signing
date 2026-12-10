@@ -1,10 +1,10 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
-import { BASE_PROFILE, issueIssuerSigned, prepareDocumentSignature, SIGNING_NAMESPACE } from '../reference/base.mjs';
-import { prepareHolderAuthentication } from '../reference/holder-auth.mjs';
+import { BASE_PROFILE, SIGNING_NAMESPACE } from '../reference/base.mjs';
 import { decode, encode, get } from '../reference/cbor.mjs';
 import { syntheticPqcCertificate } from './pqc-certificate.mjs';
+import { issueFixtureIssuerSigned as issueIssuerSigned, prepareFixtureDocumentSignature as prepareDocumentSignature, prepareFixtureHolderAuthentication as prepareHolderAuthentication } from './legacy-classical.mjs';
 
 const ml = size => generateKeyPairSync('ml-dsa-' + size);
 const hex = bytes => Buffer.from(bytes).toString('hex');

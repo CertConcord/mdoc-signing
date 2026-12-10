@@ -30,9 +30,14 @@ const registry = new Map([
   ['build-pq-status-token.mjs', ['pq-status-token.json', 'pq-status-zlib.json']],
   ['build-pq-status-leaf-iat.mjs', ['pq-status-leaf-iat.json']],
   ['build-pq-status-validity-priority.mjs', ['pq-status-validity-priority.json']],
+  // Historical v2 corpora: classical signatures come from tools/legacy-classical.mjs.
+  ['build-vectors.mjs', ['base.json']],
+  ['build-holder-vectors.mjs', ['holder-auth.json']],
+  ['build-legacy-classical-selection.mjs', ['legacy-classical-selection.json']],
 ]);
+const legacyBuilders = ['build-holder-vectors.mjs', 'build-legacy-classical-selection.mjs', 'build-vectors.mjs'];
 const builders = readdirSync(join(root, 'tools'))
-  .filter(name => /^build-(?:pqc|pq-status)-.*\.mjs$/.test(name)).sort();
+  .filter(name => /^build-(?:pqc|pq-status)-.*\.mjs$/.test(name) || legacyBuilders.includes(name)).sort();
 assert.deepEqual(builders, [...registry.keys()].sort(), 'required PQ vector generators');
 const outputs = [...registry.values()].flat();
 assert.equal(new Set(outputs).size, outputs.length, 'unique PQ vector outputs');
@@ -56,6 +61,9 @@ const replay = new Map([
   ['build-pqc-status-history.mjs', 'pqc-profile.test.mjs'],
   ['build-pqc-vectors.mjs', 'pqc-profile.test.mjs'],
   ['build-pq-status-leaf-iat.mjs', 'pq-status-leaf-iat.test.mjs'],
+  ['build-vectors.mjs', 'base.test.mjs'],
+  ['build-holder-vectors.mjs', 'holder-auth.test.mjs'],
+  ['build-legacy-classical-selection.mjs', 'legacy-classical-selection.test.mjs'],
 ]);
 const statusBuilders = ['build-pq-status-token.mjs', 'build-pq-status-validity-priority.mjs'];
 for (const builder of statusBuilders) assert(registry.has(builder), `${builder}: required status generator`);
@@ -106,6 +114,7 @@ try {
           assert.equal(new Set(savedIDs).size, savedIDs.length, `${name}: saved case IDs`);
           assert.equal(new Set(rebuiltIDs).size, rebuiltIDs.length, `${name}: regenerated case IDs`);
           assert.deepEqual(rebuiltIDs, savedIDs, `${builder}/${name}: case IDs`);
+          if (regenerated.profile !== original.profile) failures.push(`${builder}/${name}: profile label differs`);
           if (original.fixtures !== undefined || regenerated.fixtures !== undefined) {
             for (const [label, vector] of [['saved', original], ['regenerated', regenerated]]) {
               assert(Array.isArray(vector.fixtures), `${name}: ${label} fixtures`);
@@ -126,7 +135,7 @@ try {
           const byID = new Map(listed.map(entry => [entry.id, entry]));
           for (let index = 0; index < original.cases.length; index++) {
             const saved = original.cases[index], rebuilt = regenerated.cases[index];
-            for (const key of ['expected', 'documentExpected', 'completeExpected']) {
+            for (const key of ['expected', 'documentExpected', 'completeExpected', 'profileID']) {
               if (!isDeepStrictEqual(rebuilt[key], saved[key])) {
                 failures.push(`${builder}/${saved.id}: ${key} differs`);
               }
@@ -167,4 +176,4 @@ try {
 
 assert.deepEqual(failures, [], 'regenerated PQ vector case contracts');
 assert.equal(replayPassed, groups.length, 'required regenerated proof replays');
-console.log(`${builders.length} registered PQ vector generators preserve case contracts across ${outputs.length} saved vectors; ${replayPassed} regenerated proof replays across ${proofFileCount} distinct test files passed`);
+console.log(`${builders.length} registered vector generators preserve case contracts across ${outputs.length} saved vectors; ${replayPassed} regenerated proof replays across ${proofFileCount} distinct test files passed`);

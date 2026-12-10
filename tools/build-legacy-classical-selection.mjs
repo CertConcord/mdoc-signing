@@ -3,8 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { issueIssuerSigned, SIGNING_DOCTYPE, SIGNING_NAMESPACE } from '../reference/base.mjs';
-import { prepareHolderAuthentication } from '../reference/holder-auth.mjs';
+import { SIGNING_DOCTYPE, SIGNING_NAMESPACE } from '../reference/base.mjs';
+import { issueFixtureIssuerSigned as issueIssuerSigned, prepareFixtureHolderAuthentication as prepareHolderAuthentication } from './legacy-classical.mjs';
 
 // A one-time synthetic fixture builder. Only public credential and proof bytes
 // are committed; generated issuer and holder private keys stay transient.
@@ -69,8 +69,9 @@ try {
         expected: { overall: 'UNSUPPORTED', reason: 'MDOC_HOLDER_PROFILE_UNSUPPORTED' } },
       { id: 'legacy-holder-prepare-number-one-denied', target: 'prepare', selection: 1,
         expected: { overall: 'UNSUPPORTED', reason: 'MDOC_HOLDER_PROFILE_UNSUPPORTED' } },
-      { id: 'legacy-holder-prepare-boolean-true-accepted', target: 'prepare', selection: true,
-        expected: { overall: 'VALID' } },
+      // v2 holder proofs are verification-only: an exact Boolean selection still signs nothing.
+      { id: 'legacy-holder-prepare-boolean-true-denied', target: 'prepare', selection: true,
+        expected: { overall: 'UNSUPPORTED', reason: 'MDOC_HOLDER_PROFILE_UNSUPPORTED' } },
       { id: 'legacy-holder-verify-default-denied', target: 'verify', selection: false,
         expected: { overall: 'UNSUPPORTED', reason: 'MDOC_HOLDER_PROFILE_UNSUPPORTED' } },
       { id: 'legacy-holder-verify-string-false-denied', target: 'verify', selection: 'false',

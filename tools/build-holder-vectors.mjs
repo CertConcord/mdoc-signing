@@ -1,9 +1,9 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
-import { BASE_PROFILE, issueIssuerSigned, prepareDocumentSignature, SIGNING_DOCTYPE, SIGNING_NAMESPACE } from '../reference/base.mjs';
-import { prepareHolderAuthentication } from '../reference/holder-auth.mjs';
+import { BASE_PROFILE, SIGNING_DOCTYPE, SIGNING_NAMESPACE } from '../reference/base.mjs';
 import { decode, embedded, encode } from '../reference/cbor.mjs';
 import { syntheticPqcCertificate } from './pqc-certificate.mjs';
+import { issueFixtureIssuerSigned as issueIssuerSigned, prepareFixtureDocumentSignature as prepareDocumentSignature, prepareFixtureHolderAuthentication as prepareHolderAuthentication } from './legacy-classical.mjs';
 
 // Synthetic material only. Private keys stay in memory; serialized fixtures
 // contain only public credentials, certificates and signatures.
