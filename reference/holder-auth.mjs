@@ -4,7 +4,7 @@ import { BASE_PROFILE, SIGNING_DOCTYPE, SIGNING_NAMESPACE, isLegacyClassicalProf
   isDeferredMissingStatusFailure, verifyIssuerSigned, verifySignedDocument } from './base.mjs';
 import { requireThat, validationFailure } from './errors.mjs';
 import { isNativeBuffer, nativeUint8Copy } from './native-bytes.mjs';
-import { requireClassicalCoverage, selectClassicalDeadlines } from './classical-deadline.mjs';
+import { requireClassicalCoverage, selectClassicalOptions } from './classical-deadline.mjs';
 
 const same = (a, b) => Buffer.isBuffer(a) && Buffer.isBuffer(b) && a.equals(b);
 const emptyNameSpaces = () => embedded(new Map());
@@ -56,7 +56,8 @@ export function verifyHolderAuthentication(deviceSigned, credential, {
   issuerKey, certificate, at, sessionTranscript, docType = SIGNING_DOCTYPE,
   profileID = BASE_PROFILE, allowLegacyClassical = false, classicalDeadlines, classicalCoverage,
 } = {}) {
-  const deadlines = selectClassicalDeadlines(classicalDeadlines);
+  const { classicalDeadlines: deadlines, classicalCoverage: coverage } =
+    selectClassicalOptions({ classicalDeadlines, classicalCoverage });
   requireThat(isNativeBuffer(deviceSigned) && isNativeBuffer(credential), 'MDOC_HOLDER_BYTES');
   requireThat(isNativeBuffer(sessionTranscript), 'MDOC_SESSION_TRANSCRIPT');
   // Pin all caller-owned proof inputs before issuer-key consistency methods run.
@@ -64,7 +65,7 @@ export function verifyHolderAuthentication(deviceSigned, credential, {
   const retainedCredential = nativeUint8Copy(boundedCborView(credential));
   const retainedTranscript = nativeUint8Copy(boundedCborView(sessionTranscript));
   const facts = verifyIssuerSigned(retainedCredential,
-    { issuerKey, certificate, at, docType, classicalDeadlines: deadlines, classicalCoverage });
+    { issuerKey, certificate, at, docType, classicalDeadlines: deadlines, classicalCoverage: coverage });
   requireThat(facts.claims.get(SIGNING_NAMESPACE)?.get('profile_id') === profileID, 'MDOC_HOLDER_PROFILE');
   requireThat(profileID === BASE_PROFILE || (allowLegacyClassical === true && isLegacyClassicalProfile(profileID)),
     'MDOC_HOLDER_PROFILE_UNSUPPORTED', 'UNSUPPORTED');
@@ -96,7 +97,7 @@ export function verifyHolderAuthentication(deviceSigned, credential, {
       algorithm === -7 ? { key: facts.holderPublicKey, dsaEncoding: 'ieee-p1363' } : facts.holderPublicKey, cose[3]), 'MDOC_HOLDER_SIGNATURE');
   requireThat(same(cose[0], protectedBytes(algorithm)), 'MDOC_HOLDER_HEADERS');
   const holderCoverage = algorithm === -7 ? requireClassicalCoverage({ deadlines,
-    coverage: classicalCoverage, at, algorithm: 'ecdsa-p256', role: 'HOLDER_SIGNATURE', signature: cose[3] }) : undefined;
+    coverage, at, algorithm: 'ecdsa-p256', role: 'HOLDER_SIGNATURE', signature: cose[3] }) : undefined;
   return { issuerFacts: facts, holderProof: { tbs, signature: nativeUint8Copy(cose[3]),
     ...(holderCoverage ? { classicalCoverage: holderCoverage } : {}) } };
 }
@@ -133,8 +134,8 @@ export function verifyPresentedSignedDocument(document, signature, credential,
       statusEvidence, trustAnchorCertificate, requiredProtectedHeaders, allowLegacyClassical,
       classicalDeadlines, classicalCoverage };
   } catch { throw new Error('Untrusted presentation inputs could not be copied'); }
-  // Fix the deadline table before any callback can alter the caller's object.
-  selectedOptions.classicalDeadlines = selectClassicalDeadlines(selectedOptions.classicalDeadlines);
+  // Validate the S2 options and fix the deadline table before any callback can alter the caller's object.
+  Object.assign(selectedOptions, selectClassicalOptions(selectedOptions));
   let signed;
   try {
     signed = verifySignedDocument(retainedDocument, retainedSignature, retainedCredential, selectedOptions);
@@ -169,7 +170,7 @@ export function verifyPresentedSignedDocument(document, signature, credential,
     classicalDeadlines: selectedOptions.classicalDeadlines,
     classicalCoverage: input => input.role === 'ISSUER_AUTH' ?
       issuerCoverage && { coverUpperBound: issuerCoverage.coverUpperBound } :
-      typeof callerCoverage === 'function' ? callerCoverage(input) : undefined,
+      callerCoverage === undefined ? undefined : callerCoverage(input),
   });
   return { ...signed, holderProof: holder.holderProof };
 }
