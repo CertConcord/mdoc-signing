@@ -63,7 +63,7 @@ export function verifyHolderAuthentication(deviceSigned, credential, {
   const retainedCredential = nativeUint8Copy(boundedCborView(credential));
   const retainedTranscript = nativeUint8Copy(boundedCborView(sessionTranscript));
   const facts = verifyIssuerSigned(retainedCredential,
-    { issuerKey, certificate, at, docType });
+    { issuerKey, certificate, at, docType, classicalDeadline, classicalCoverage });
   requireThat(facts.claims.get(SIGNING_NAMESPACE)?.get('profile_id') === profileID, 'MDOC_HOLDER_PROFILE');
   requireThat(profileID === BASE_PROFILE || (allowLegacyClassical === true && isLegacyClassicalProfile(profileID)),
     'MDOC_HOLDER_PROFILE_UNSUPPORTED', 'UNSUPPORTED');
@@ -152,6 +152,10 @@ export function verifyPresentedSignedDocument(document, signature, credential,
     }
     throw error;
   }
+  // The document entry already judged the ES256 issuerAuth deadline; reuse that coverage
+  // so the caller's callback runs once per signature.
+  const issuerCoverage = signed.classicalCoverage?.find(item => item.role === 'ISSUER_AUTH');
+  const callerCoverage = selectedOptions.classicalCoverage;
   const holder = verifyHolderAuthentication(retainedDevice, signed.credential, {
     issuerKey: new X509Certificate(signed.certificateBytes).publicKey,
     certificate: signed.certificateBytes,
@@ -160,7 +164,9 @@ export function verifyPresentedSignedDocument(document, signature, credential,
     profileID: selectedOptions.profileID ?? BASE_PROFILE,
     allowLegacyClassical: selectedOptions.allowLegacyClassical,
     classicalDeadline: selectedOptions.classicalDeadline,
-    classicalCoverage: selectedOptions.classicalCoverage,
+    classicalCoverage: input => input.role === 'ISSUER_AUTH' ?
+      issuerCoverage && { signatureHash: issuerCoverage.signatureHash, coverUpperBound: issuerCoverage.coverUpperBound } :
+      typeof callerCoverage === 'function' ? callerCoverage(input) : undefined,
   });
   return { ...signed, holderProof: holder.holderProof };
 }

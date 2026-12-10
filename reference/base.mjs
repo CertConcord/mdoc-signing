@@ -175,10 +175,20 @@ export function inspectIssuerSigned(credential, { issuerKey, certificate, docTyp
   return issuerSignedFacts(credential, { issuerKey, certificate, docType, allowPartial });
 }
 
-// Cryptographic issuer authentication at an explicit time. This does not admit an issuer.
-export function verifyIssuerSigned(credential, { issuerKey, certificate, docType = SIGNING_DOCTYPE, at, allowPartial = false } = {}) {
+function issuerSignedAt(credential, { issuerKey, certificate, docType = SIGNING_DOCTYPE, allowPartial = false }, at) {
   requireThat(integer(at), 'MDOC_STATE_TIME');
   return issuerSignedFacts(credential, { issuerKey, certificate, docType, allowPartial }, at);
+}
+
+// Cryptographic issuer authentication at an explicit time. This does not admit an issuer.
+// An ES256 issuerAuth at or after the classical deadline also needs post-quantum coverage.
+export function verifyIssuerSigned(credential, { issuerKey, certificate, docType = SIGNING_DOCTYPE, at,
+  allowPartial = false, classicalDeadline, classicalCoverage } = {}) {
+  const facts = issuerSignedAt(credential, { issuerKey, certificate, docType, allowPartial }, at);
+  if (facts.issuerAlgorithm !== -7) return facts;
+  const coverage = requireClassicalCoverage({ deadline: classicalDeadline, coverage: classicalCoverage, at,
+    algorithm: 'ES256', role: 'ISSUER_AUTH', signature: decode(facts.issuerAuthBytes)[3] });
+  return coverage ? { ...facts, classicalCoverage: [coverage] } : facts;
 }
 
 export function issueIssuerSigned({ namespaces, holderJWK, certificate, privateKey, docType = SIGNING_DOCTYPE, signed, validFrom, validUntil }) {
@@ -233,7 +243,8 @@ function verifySigningCredentialInternal(credential, {
 } = {}, deferMissingStatus = false) {
   requireThat(integer(stateTime) && integer(knowledgeTime) && stateTime <= knowledgeTime, 'MDOC_VALIDATION_TIME');
   const retainedStatusEvidence = statusEvidence === undefined ? undefined : copy(statusEvidence);
-  const validated = verifyIssuerSigned(credential, { issuerKey, certificate, docType, at: stateTime, allowPartial: false });
+  // The ES256 issuerAuth deadline is judged once below, after the selected profile admits v2.
+  const validated = issuerSignedAt(credential, { issuerKey, certificate, docType, allowPartial: false }, stateTime);
   requireThat(validated.certificateBound, 'MDOC_CERTIFICATE_BINDING_REQUIRED');
   requireThat(!validated.mso.has('status'), 'MDOC_MSO_STATUS_UNSUPPORTED', 'UNSUPPORTED');
   const claims = validated.claims.get(namespace);

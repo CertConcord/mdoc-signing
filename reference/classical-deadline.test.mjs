@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash, generateKeyPairSync, X509Certificate } from 'node:crypto';
-import { evaluateSignedDocument, issueIssuerSigned, prepareDocumentSignature } from './base.mjs';
+import { evaluateSignedDocument, inspectIssuerSigned, issueIssuerSigned, prepareDocumentSignature,
+  verifyIssuerSigned } from './base.mjs';
 import { decode, get } from './cbor.mjs';
 import { evaluatePresentedSignedDocument, prepareHolderAuthentication,
   verifyHolderAuthentication } from './holder-auth.mjs';
@@ -43,6 +44,38 @@ test('default classical deadline is 2027-03-15T00:00:00Z and configurable', () =
   assert.equal(requireClassicalCoverage({ at: CLASSICAL_DEADLINE_DEFAULT - 1, signature }), undefined);
   assert.throws(() => requireClassicalCoverage({ at: CLASSICAL_DEADLINE_DEFAULT, signature }),
     { code: CLASSICAL_DEADLINE_NO_POE, overall: 'INDETERMINATE' });
+});
+
+test('verifyIssuerSigned gates an ES256 issuerAuth at its explicit time', () => {
+  const entry = historicalCase('independent-ml-dsa-65'), certificate = bytes(entry.certificate);
+  const verifyAt = extra => verifyIssuerSigned(bytes(entry.credential), { certificate,
+    issuerKey: new X509Certificate(certificate).publicKey, at: entry.stateTime, ...extra });
+  const before = verifyAt({ classicalDeadline: entry.stateTime + 1 });
+  assert.equal(before.issuerAlgorithm, -7);
+  assert.equal(before.classicalCoverage, undefined);
+  assert.throws(() => verifyAt({ classicalDeadline: entry.stateTime }),
+    { code: CLASSICAL_DEADLINE_NO_POE, overall: 'INDETERMINATE' });
+  assert.throws(() => verifyAt({ classicalDeadline: entry.stateTime, classicalCoverage: echo(entry.stateTime) }),
+    { code: CLASSICAL_DEADLINE_NO_POE, overall: 'INDETERMINATE' });
+  const calls = [];
+  const covered = verifyAt({ classicalDeadline: entry.stateTime, classicalCoverage: echo(entry.stateTime - 1, calls) });
+  assert.deepEqual(calls.map(input => input.role), ['ISSUER_AUTH']);
+  assert.deepEqual(covered.classicalCoverage.map(item => [item.role, item.coverUpperBound]),
+    [['ISSUER_AUTH', entry.stateTime - 1]]);
+  assert.deepEqual(covered.classicalCoverage[0].signatureHash, sha512(issuerSignature(entry)));
+  // Inspection takes no time and returns facts only; it never makes a classical signature count.
+  const inspected = inspectIssuerSigned(bytes(entry.credential), { certificate,
+    issuerKey: new X509Certificate(certificate).publicKey });
+  assert.equal(inspected.classicalCoverage, undefined);
+});
+
+test('complete document evaluation consults issuerAuth coverage once', () => {
+  const entry = historicalCase('independent-ml-dsa-65'), calls = [];
+  const covered = evaluateHistorical(entry, { classicalDeadline: entry.stateTime,
+    classicalCoverage: echo(entry.stateTime - 1, calls) });
+  assert.equal(covered.overall, 'VALID');
+  assert.deepEqual(calls.map(input => input.role), ['ISSUER_AUTH']);
+  assert.deepEqual(covered.classicalCoverage.map(item => item.role), ['ISSUER_AUTH']);
 });
 
 test('v2 issuerAuth before the deadline stands alone', () => {
@@ -130,7 +163,11 @@ test('a v2 ES256 holder signature at the deadline needs coverage', () => {
   assert.equal(verifyAt({ classicalDeadline: holder.at + 1 }).holderProof.classicalCoverage, undefined);
   assert.throws(() => verifyAt({ classicalDeadline: holder.at }),
     { code: CLASSICAL_DEADLINE_NO_POE, overall: 'INDETERMINATE' });
-  const proof = verifyAt({ classicalDeadline: holder.at, classicalCoverage: echo(holder.at - 1) }).holderProof;
+  const roles = [];
+  const verified = verifyAt({ classicalDeadline: holder.at, classicalCoverage: echo(holder.at - 1, roles) });
+  assert.deepEqual(roles.map(input => input.role), ['ISSUER_AUTH', 'HOLDER_SIGNATURE']);
+  assert.deepEqual(verified.issuerFacts.classicalCoverage.map(item => item.role), ['ISSUER_AUTH']);
+  const proof = verified.holderProof;
   assert.equal(proof.classicalCoverage.role, 'HOLDER_SIGNATURE');
   assert.deepEqual(proof.classicalCoverage.signatureHash, sha512(proof.signature));
   assert.throws(() => verifyAt({ classicalDeadline: holder.at, classicalCoverage: echo(holder.at) }),
