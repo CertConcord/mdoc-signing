@@ -7,18 +7,21 @@ import { evaluateSignedDocument, inspectIssuerSigned, issueIssuerSigned, prepare
 import { decode, get } from './cbor.mjs';
 import { evaluatePresentedSignedDocument, prepareHolderAuthentication,
   verifyHolderAuthentication } from './holder-auth.mjs';
-import { CLASSICAL_DEADLINE_DEFAULT, CLASSICAL_DEADLINE_INVALID, CLASSICAL_DEADLINE_NO_POE,
-  requireClassicalCoverage,
-  selectClassicalDeadline } from './classical-deadline.mjs';
+import { CLASSICAL_ALGORITHMS, CLASSICAL_DEADLINE_DEFAULT, CLASSICAL_DEADLINE_INVALID,
+  CLASSICAL_DEADLINE_NO_POE, requireClassicalCoverage, selectClassicalDeadlines } from './classical-deadline.mjs';
 import { verifyPqStatusToken } from './pq-status-token.mjs';
 
 const json = name => JSON.parse(readFileSync(new URL('../vectors/' + name, import.meta.url)));
 const historical = json('base.json'), selection = json('legacy-classical-selection.json');
 const presented = json('pqc-presented-document.json');
 const bytes = hex => Buffer.from(hex, 'hex');
-const sha512 = value => createHash('sha512').update(value).digest();
+// Independent S2 hash: lowercase hex SHA-256 of the COSE signature bstr content.
+const sha256hex = value => createHash('sha256').update(value).digest('hex');
 const historicalCase = id => historical.cases.find(entry => entry.id === id);
 const failure = (overall, reason) => ({ overall, reason });
+const p256 = deadline => ({ 'ecdsa-p256': deadline });
+const noPoe = failure('INDETERMINATE', CLASSICAL_DEADLINE_NO_POE);
+const badConfig = failure('INVALID', CLASSICAL_DEADLINE_INVALID);
 
 function evaluateHistorical(entry, extra = {}) {
   const certificate = bytes(entry.certificate);
@@ -32,126 +35,119 @@ function evaluateHistorical(entry, extra = {}) {
   return result.reason ? failure(result.overall, result.reason) : result;
 }
 const issuerSignature = entry => get(decode(bytes(entry.credential)), 'issuerAuth')[3];
-const echo = (coverUpperBound, calls = []) => input => { calls.push(input); return { signatureHash: input.signatureHash, coverUpperBound }; };
+const cover = (bound, calls = []) => input => { calls.push(input); return { coverUpperBound: bound }; };
 
-test('default classical deadline is 2027-03-15T00:00:00Z and configurable', () => {
+test('deadline table defaults every classical algorithm to 2027-03-15T00:00:00Z', () => {
   assert.equal(CLASSICAL_DEADLINE_DEFAULT, Date.UTC(2027, 2, 15) / 1000);
-  assert.equal(selectClassicalDeadline(undefined), CLASSICAL_DEADLINE_DEFAULT);
-  assert.equal(selectClassicalDeadline(42), 42);
-  for (const value of [-1, 1.5, '1805068800', null, 2 ** 53])
-    assert.throws(() => selectClassicalDeadline(value), { code: CLASSICAL_DEADLINE_INVALID, overall: 'INVALID' });
-  const signature = Buffer.alloc(64, 7);
-  assert.equal(requireClassicalCoverage({ at: CLASSICAL_DEADLINE_DEFAULT - 1, signature }), undefined);
-  assert.throws(() => requireClassicalCoverage({ at: CLASSICAL_DEADLINE_DEFAULT, signature }),
-    { code: CLASSICAL_DEADLINE_NO_POE, overall: 'INDETERMINATE' });
+  assert.deepEqual(CLASSICAL_ALGORITHMS, ['ed25519', 'ecdsa-p256', 'ecdsa-p384', 'ecdsa-p521', 'rsa']);
+  assert.deepEqual({ ...selectClassicalDeadlines(undefined) },
+    Object.fromEntries(CLASSICAL_ALGORITHMS.map(name => [name, CLASSICAL_DEADLINE_DEFAULT])));
+  const earlier = selectClassicalDeadlines({ 'ecdsa-p256': 42, rsa: CLASSICAL_DEADLINE_DEFAULT + 1 });
+  assert.equal(earlier['ecdsa-p256'], 42);
+  assert.equal(earlier.rsa, CLASSICAL_DEADLINE_DEFAULT + 1);
+  assert.equal(earlier.ed25519, CLASSICAL_DEADLINE_DEFAULT);
+  assert.equal(selectClassicalDeadlines(Object.assign(Object.create(null), p256(7)))['ecdsa-p256'], 7);
+  assert(Object.isFrozen(earlier));
+});
+
+test('deadline table configuration is strict', () => {
+  const invalid = [
+    { ES256: 1 }, { 'ecdsa-p256': 1, ecdsa: 1 }, { 'ECDSA-P256': 1 },
+    { 'ecdsa-p256': -1 }, { 'ecdsa-p256': 1.5 }, { 'ecdsa-p256': '1805068800' }, { 'ecdsa-p256': 2 ** 53 },
+    { 'ecdsa-p256': null }, { 'ecdsa-p256': undefined },
+    new Map([['ecdsa-p256', 1]]), [1], null, 1805068800, 'ecdsa-p256', () => 1,
+    new (class Deadlines { constructor() { this['ecdsa-p256'] = 1; } })(),
+    Object.defineProperty({}, 'ecdsa-p256', { get: () => 1, enumerable: true }),
+    Object.defineProperty({}, 'ecdsa-p256', { value: 1, enumerable: false }),
+    { [Symbol('ecdsa-p256')]: 1 },
+  ];
+  for (const value of invalid)
+    assert.throws(() => selectClassicalDeadlines(value), { code: CLASSICAL_DEADLINE_INVALID, overall: 'INVALID' });
+  const entry = historicalCase('independent-ml-dsa-65');
+  assert.deepEqual(evaluateHistorical(entry, { classicalDeadlines: { ES256: entry.stateTime } }), badConfig);
+  assert.deepEqual(evaluateHistorical(entry, { classicalDeadlines: p256('soon') }), badConfig);
+});
+
+test('v2 issuerAuth boundaries at the ecdsa-p256 deadline', () => {
+  const entry = historicalCase('independent-ml-dsa-65'), deadline = entry.stateTime;
+  const before = evaluateHistorical(entry, { classicalDeadlines: p256(deadline + 1) });
+  assert.equal(before.overall, 'VALID');
+  assert.equal(before.classicalCoverage, undefined);
+  assert.deepEqual(evaluateHistorical(entry, { classicalDeadlines: p256(deadline) }), noPoe);
+  assert.deepEqual(evaluateHistorical(entry, { classicalDeadlines: p256(deadline), classicalCoverage: cover(deadline) }), noPoe);
+  assert.deepEqual(evaluateHistorical(entry, { classicalDeadlines: p256(deadline), classicalCoverage: cover(deadline + 50) }), noPoe);
+  const covered = evaluateHistorical(entry, { classicalDeadlines: p256(deadline), classicalCoverage: cover(deadline - 1) });
+  assert.equal(covered.overall, 'VALID');
+  assert.deepEqual(covered.classicalCoverage.map(item => [item.role, item.algorithm, item.coverUpperBound]),
+    [['ISSUER_AUTH', 'ecdsa-p256', deadline - 1]]);
+});
+
+test('only the ecdsa-p256 entry decides an ES256 signature', () => {
+  const entry = historicalCase('independent-ml-dsa-65'), deadline = entry.stateTime;
+  const others = { ed25519: 0, 'ecdsa-p384': 0, 'ecdsa-p521': 0, rsa: 0 };
+  assert.equal(evaluateHistorical(entry, { classicalDeadlines: others }).overall, 'VALID');
+  assert.deepEqual(evaluateHistorical(entry, { classicalDeadlines: { ...others, 'ecdsa-p256': deadline } }), noPoe);
+  assert.deepEqual(evaluateHistorical(entry, { classicalDeadlines: p256(deadline) }), noPoe);
+});
+
+test('coverage callback receives the S2 algorithm and SHA-256 signature hash', () => {
+  const entry = historicalCase('independent-ml-dsa-65'), deadline = entry.stateTime, calls = [];
+  const covered = evaluateHistorical(entry, { classicalDeadlines: p256(deadline), classicalCoverage: cover(deadline - 1, calls) });
+  assert.equal(covered.overall, 'VALID');
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0], { algorithm: 'ecdsa-p256', role: 'ISSUER_AUTH',
+    signatureHash: sha256hex(issuerSignature(entry)), deadline });
+  assert.match(calls[0].signatureHash, /^[0-9a-f]{64}$/);
+});
+
+test('throwing or malformed coverage results count as no coverage', () => {
+  const entry = historicalCase('independent-ml-dsa-65'), deadline = entry.stateTime;
+  for (const classicalCoverage of [
+    () => { throw new Error('unavailable'); },
+    () => undefined, () => null, () => 'VALID', () => ({}), () => deadline - 1,
+    () => ({ coverUpperBound: -1 }), () => ({ coverUpperBound: 1.5 }),
+    () => ({ coverUpperBound: String(deadline - 1) }),
+    () => Promise.resolve({ coverUpperBound: deadline - 1 }),
+    () => ({ get coverUpperBound() { throw new Error('getter'); } }),
+    'not a function',
+  ]) assert.deepEqual(evaluateHistorical(entry, { classicalDeadlines: p256(deadline), classicalCoverage }), noPoe);
 });
 
 test('verifyIssuerSigned gates an ES256 issuerAuth at its explicit time', () => {
   const entry = historicalCase('independent-ml-dsa-65'), certificate = bytes(entry.certificate);
   const verifyAt = extra => verifyIssuerSigned(bytes(entry.credential), { certificate,
     issuerKey: new X509Certificate(certificate).publicKey, at: entry.stateTime, ...extra });
-  const before = verifyAt({ classicalDeadline: entry.stateTime + 1 });
+  const before = verifyAt({ classicalDeadlines: p256(entry.stateTime + 1) });
   assert.equal(before.issuerAlgorithm, -7);
   assert.equal(before.classicalCoverage, undefined);
-  assert.throws(() => verifyAt({ classicalDeadline: entry.stateTime }),
+  assert.throws(() => verifyAt({ classicalDeadlines: p256(entry.stateTime) }),
     { code: CLASSICAL_DEADLINE_NO_POE, overall: 'INDETERMINATE' });
-  assert.throws(() => verifyAt({ classicalDeadline: entry.stateTime, classicalCoverage: echo(entry.stateTime) }),
+  assert.throws(() => verifyAt({ classicalDeadlines: p256(entry.stateTime), classicalCoverage: cover(entry.stateTime) }),
     { code: CLASSICAL_DEADLINE_NO_POE, overall: 'INDETERMINATE' });
+  assert.throws(() => verifyAt({ classicalDeadlines: { ES256: 0 } }), { code: CLASSICAL_DEADLINE_INVALID, overall: 'INVALID' });
   const calls = [];
-  const covered = verifyAt({ classicalDeadline: entry.stateTime, classicalCoverage: echo(entry.stateTime - 1, calls) });
-  assert.deepEqual(calls.map(input => input.role), ['ISSUER_AUTH']);
+  const covered = verifyAt({ classicalDeadlines: p256(entry.stateTime), classicalCoverage: cover(entry.stateTime - 1, calls) });
+  assert.deepEqual(calls.map(input => [input.role, input.signatureHash]), [['ISSUER_AUTH', sha256hex(issuerSignature(entry))]]);
   assert.deepEqual(covered.classicalCoverage.map(item => [item.role, item.coverUpperBound]),
     [['ISSUER_AUTH', entry.stateTime - 1]]);
-  assert.deepEqual(covered.classicalCoverage[0].signatureHash, sha512(issuerSignature(entry)));
   // Inspection takes no time and returns facts only; it never makes a classical signature count.
   const inspected = inspectIssuerSigned(bytes(entry.credential), { certificate,
     issuerKey: new X509Certificate(certificate).publicKey });
   assert.equal(inspected.classicalCoverage, undefined);
 });
 
-test('complete document evaluation consults issuerAuth coverage once', () => {
-  const entry = historicalCase('independent-ml-dsa-65'), calls = [];
-  const covered = evaluateHistorical(entry, { classicalDeadline: entry.stateTime,
-    classicalCoverage: echo(entry.stateTime - 1, calls) });
-  assert.equal(covered.overall, 'VALID');
-  assert.deepEqual(calls.map(input => input.role), ['ISSUER_AUTH']);
-  assert.deepEqual(covered.classicalCoverage.map(item => item.role), ['ISSUER_AUTH']);
-});
-
-test('v2 issuerAuth before the deadline stands alone', () => {
-  const entry = historicalCase('independent-ml-dsa-65');
-  const result = evaluateHistorical(entry, { classicalDeadline: entry.stateTime + 1 });
-  assert.equal(result.overall, 'VALID');
-  assert.equal(result.classicalCoverage, undefined);
-});
-
-test('v2 issuerAuth at exactly the deadline needs post-quantum coverage', () => {
-  const entry = historicalCase('independent-ml-dsa-65'), deadline = entry.stateTime;
-  assert.deepEqual(evaluateHistorical(entry, { classicalDeadline: deadline }),
-    failure('INDETERMINATE', CLASSICAL_DEADLINE_NO_POE));
-  const calls = [];
-  const covered = evaluateHistorical(entry, { classicalDeadline: deadline, classicalCoverage: echo(deadline - 1, calls) });
-  assert.equal(covered.overall, 'VALID');
-  assert.equal(calls.length, 1);
-  assert.deepEqual(Object.keys(calls[0]).sort(), ['algorithm', 'deadline', 'role', 'signatureHash']);
-  assert.deepEqual({ ...calls[0], signatureHash: undefined }, { algorithm: 'ES256', role: 'ISSUER_AUTH',
-    deadline, signatureHash: undefined });
-  assert.deepEqual(calls[0].signatureHash, sha512(issuerSignature(entry)));
-  assert.deepEqual(covered.classicalCoverage.map(item => [item.role, item.coverUpperBound]), [['ISSUER_AUTH', deadline - 1]]);
-});
-
-test('coverage bound at or after the deadline is no proof of existence', () => {
-  const entry = historicalCase('independent-ml-dsa-65'), deadline = entry.stateTime;
-  assert.deepEqual(evaluateHistorical(entry, { classicalDeadline: deadline, classicalCoverage: echo(deadline) }),
-    failure('INDETERMINATE', CLASSICAL_DEADLINE_NO_POE));
-  assert.deepEqual(evaluateHistorical(entry, { classicalDeadline: deadline, classicalCoverage: echo(deadline + 50) }),
-    failure('INDETERMINATE', CLASSICAL_DEADLINE_NO_POE));
-});
-
-test('coverage bound to another signature hash never counts', () => {
-  const entry = historicalCase('independent-ml-dsa-65'), deadline = entry.stateTime;
-  const other = issuerSignature(historicalCase('protected-x5chain'));
-  assert.notDeepEqual(sha512(other), sha512(issuerSignature(entry)));
-  assert.deepEqual(evaluateHistorical(entry, { classicalDeadline: deadline,
-    classicalCoverage: () => ({ signatureHash: sha512(other), coverUpperBound: deadline - 1 }) }),
-  failure('INDETERMINATE', CLASSICAL_DEADLINE_NO_POE));
-});
-
-test('throwing or malformed coverage callbacks count as no coverage', () => {
-  const entry = historicalCase('independent-ml-dsa-65'), deadline = entry.stateTime;
-  const hash = sha512(issuerSignature(entry));
-  for (const classicalCoverage of [
-    () => { throw new Error('unavailable'); },
-    () => undefined, () => null, () => 'VALID', () => ({}),
-    () => ({ signatureHash: hash }),
-    () => ({ signatureHash: hash.toString('hex'), coverUpperBound: deadline - 1 }),
-    () => ({ signatureHash: hash, coverUpperBound: -1 }),
-    () => ({ signatureHash: hash, coverUpperBound: 1.5 }),
-    () => ({ signatureHash: hash, coverUpperBound: String(deadline - 1) }),
-    () => Promise.resolve({ signatureHash: hash, coverUpperBound: deadline - 1 }),
-    () => ({ get signatureHash() { throw new Error('getter'); }, coverUpperBound: deadline - 1 }),
-    'not a function',
-  ]) assert.deepEqual(evaluateHistorical(entry, { classicalDeadline: deadline, classicalCoverage }),
-    failure('INDETERMINATE', CLASSICAL_DEADLINE_NO_POE));
-  assert.deepEqual(evaluateHistorical(entry, { classicalDeadline: 'soon' }), failure('INVALID', CLASSICAL_DEADLINE_INVALID));
-});
-
 test('a v2 ES256 document signature needs its own coverage', () => {
-  const entry = historicalCase('explicit-device-document-key'), deadline = entry.stateTime;
-  const roles = [];
-  const covered = evaluateHistorical(entry, { classicalDeadline: deadline, classicalCoverage: input => {
-    roles.push(input.role); return { signatureHash: input.signatureHash, coverUpperBound: deadline - 1 };
-  } });
+  const entry = historicalCase('explicit-device-document-key'), deadline = entry.stateTime, calls = [];
+  const covered = evaluateHistorical(entry, { classicalDeadlines: p256(deadline), classicalCoverage: cover(deadline - 1, calls) });
   assert.equal(covered.overall, 'VALID');
-  assert.deepEqual(roles, ['ISSUER_AUTH', 'DOCUMENT_SIGNATURE']);
+  assert.deepEqual(calls.map(input => [input.role, input.algorithm, input.signatureHash]), [
+    ['ISSUER_AUTH', 'ecdsa-p256', sha256hex(issuerSignature(entry))],
+    ['DOCUMENT_SIGNATURE', 'ecdsa-p256', sha256hex(decode(bytes(entry.signature))[3])]]);
   assert.deepEqual(covered.classicalCoverage.map(item => item.role), ['ISSUER_AUTH', 'DOCUMENT_SIGNATURE']);
-  assert.deepEqual(covered.classicalCoverage[1].signatureHash, sha512(decode(bytes(entry.signature))[3]));
-  const issuerHash = sha512(issuerSignature(entry));
-  assert.deepEqual(evaluateHistorical(entry, { classicalDeadline: deadline, classicalCoverage: input =>
-    input.role === 'ISSUER_AUTH' ? { signatureHash: input.signatureHash, coverUpperBound: deadline - 1 } : undefined }),
-  failure('INDETERMINATE', CLASSICAL_DEADLINE_NO_POE));
-  assert.deepEqual(evaluateHistorical(entry, { classicalDeadline: deadline, classicalCoverage: () =>
-    ({ signatureHash: issuerHash, coverUpperBound: deadline - 1 }) }), failure('INDETERMINATE', CLASSICAL_DEADLINE_NO_POE));
+  assert.deepEqual(evaluateHistorical(entry, { classicalDeadlines: p256(deadline), classicalCoverage: input =>
+    input.role === 'ISSUER_AUTH' ? { coverUpperBound: deadline - 1 } : undefined }), noPoe);
+  assert.deepEqual(evaluateHistorical(entry, { classicalDeadlines: p256(deadline), classicalCoverage: input =>
+    ({ coverUpperBound: input.role === 'ISSUER_AUTH' ? deadline - 1 : deadline }) }), noPoe);
 });
 
 test('a v2 ES256 holder signature at the deadline needs coverage', () => {
@@ -160,33 +156,46 @@ test('a v2 ES256 holder signature at the deadline needs coverage', () => {
     certificate, issuerKey: new X509Certificate(certificate).publicKey, at: holder.at,
     sessionTranscript: bytes(holder.sessionTranscript), docType: holder.docType,
     profileID: holder.profileID, allowLegacyClassical: true, ...extra });
-  assert.equal(verifyAt({ classicalDeadline: holder.at + 1 }).holderProof.classicalCoverage, undefined);
-  assert.throws(() => verifyAt({ classicalDeadline: holder.at }),
+  assert.equal(verifyAt({ classicalDeadlines: p256(holder.at + 1) }).holderProof.classicalCoverage, undefined);
+  assert.throws(() => verifyAt({ classicalDeadlines: p256(holder.at) }),
     { code: CLASSICAL_DEADLINE_NO_POE, overall: 'INDETERMINATE' });
-  const roles = [];
-  const verified = verifyAt({ classicalDeadline: holder.at, classicalCoverage: echo(holder.at - 1, roles) });
-  assert.deepEqual(roles.map(input => input.role), ['ISSUER_AUTH', 'HOLDER_SIGNATURE']);
+  assert.throws(() => verifyAt({ classicalDeadlines: { ES256: holder.at } }),
+    { code: CLASSICAL_DEADLINE_INVALID, overall: 'INVALID' });
+  const calls = [];
+  const verified = verifyAt({ classicalDeadlines: p256(holder.at), classicalCoverage: cover(holder.at - 1, calls) });
+  const deviceSignature = decode(bytes(holder.deviceSigned)).get('deviceAuth').get('deviceSignature')[3];
+  assert.deepEqual(calls.map(input => [input.role, input.algorithm, input.signatureHash]), [
+    ['ISSUER_AUTH', 'ecdsa-p256', sha256hex(get(decode(bytes(holder.credential)), 'issuerAuth')[3])],
+    ['HOLDER_SIGNATURE', 'ecdsa-p256', sha256hex(deviceSignature)]]);
   assert.deepEqual(verified.issuerFacts.classicalCoverage.map(item => item.role), ['ISSUER_AUTH']);
-  const proof = verified.holderProof;
-  assert.equal(proof.classicalCoverage.role, 'HOLDER_SIGNATURE');
-  assert.deepEqual(proof.classicalCoverage.signatureHash, sha512(proof.signature));
-  assert.throws(() => verifyAt({ classicalDeadline: holder.at, classicalCoverage: echo(holder.at) }),
+  assert.equal(verified.holderProof.classicalCoverage.role, 'HOLDER_SIGNATURE');
+  assert.throws(() => verifyAt({ classicalDeadlines: p256(holder.at), classicalCoverage: cover(holder.at) }),
     { code: CLASSICAL_DEADLINE_NO_POE, overall: 'INDETERMINATE' });
 });
 
-test('the v3 ML-DSA path ignores the classical deadline', () => {
+test('the v3 ML-DSA path ignores valid deadlines and still rejects invalid tables', () => {
   const item = presented.base, trust = presented.trust, certificate = bytes(item.certificate);
-  const result = evaluatePresentedSignedDocument(bytes(item.document), bytes(item.signature), bytes(item.credential),
-    bytes(item.deviceSigned), bytes(item.sessionTranscript), {
+  const evaluate = extra => evaluatePresentedSignedDocument(bytes(item.document), bytes(item.signature),
+    bytes(item.credential), bytes(item.deviceSigned), bytes(item.sessionTranscript), {
       certificate, issuerKey: new X509Certificate(certificate).publicKey,
       trustAnchorCertificate: bytes(trust.rootCertificate), profileID: item.profileID,
       documentKeyMode: item.documentKeyMode, stateTime: item.stateTime, knowledgeTime: item.knowledgeTime,
       statusEvidence: item.statusEvidence, authorizeIssuer: () => ({ overall: 'VALID' }),
       resolveStatus: request => verifyPqStatusToken(request, { selectedURI: trust.statusURI }),
-      classicalDeadline: 0, classicalCoverage: () => { throw new Error('not consulted'); },
+      classicalCoverage: () => { throw new Error('not consulted'); }, ...extra,
     });
+  const result = evaluate({ classicalDeadlines: Object.fromEntries(CLASSICAL_ALGORITHMS.map(name => [name, 0])) });
   assert.equal(result.overall, 'VALID');
   assert.equal(result.classicalCoverage, undefined);
+  assert.deepEqual(evaluate({ classicalDeadlines: { ES256: 0 } }), badConfig);
+});
+
+test('requireClassicalCoverage applies the default ecdsa-p256 deadline', () => {
+  const signature = Buffer.alloc(64, 7);
+  const base = { at: CLASSICAL_DEADLINE_DEFAULT - 1, algorithm: 'ecdsa-p256', role: 'ISSUER_AUTH', signature };
+  assert.equal(requireClassicalCoverage(base), undefined);
+  assert.throws(() => requireClassicalCoverage({ ...base, at: CLASSICAL_DEADLINE_DEFAULT }),
+    { code: CLASSICAL_DEADLINE_NO_POE, overall: 'INDETERMINATE' });
 });
 
 test('signing entry points refuse ES256 and P-256 keys', () => {
@@ -220,6 +229,6 @@ test('issuance refuses a P-256 device key before reading its coordinates', () =>
 
 test('a forged classical signature stays INVALID after the deadline even with coverage', () => {
   const entry = historicalCase('invalid-issuer-signature'), deadline = entry.stateTime;
-  assert.deepEqual(evaluateHistorical(entry, { classicalDeadline: deadline, classicalCoverage: echo(deadline - 1) }),
+  assert.deepEqual(evaluateHistorical(entry, { classicalDeadlines: p256(deadline), classicalCoverage: cover(deadline - 1) }),
     failure('INVALID', 'COSE_SIGNATURE'));
 });
