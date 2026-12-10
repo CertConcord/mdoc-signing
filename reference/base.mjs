@@ -4,7 +4,7 @@ import { Tag, DEFAULT_CBOR_MAX_ITEMS, boundedCborView, encode, encodeBounded, de
 import { documentKeyRelation } from './key-relation.mjs';
 import { requireThat, validationFailure } from './errors.mjs';
 import { isNativeBuffer, nativeUint8Copy } from './native-bytes.mjs';
-import { requireClassicalCoverage } from './classical-deadline.mjs';
+import { requireClassicalCoverage, selectClassicalDeadlines } from './classical-deadline.mjs';
 
 export const SIGNING_DOCTYPE = 'org.certconcord.signer.1';
 export const SIGNING_NAMESPACE = SIGNING_DOCTYPE;
@@ -183,11 +183,12 @@ function issuerSignedAt(credential, { issuerKey, certificate, docType = SIGNING_
 // Cryptographic issuer authentication at an explicit time. This does not admit an issuer.
 // An ES256 issuerAuth at or after the classical deadline also needs post-quantum coverage.
 export function verifyIssuerSigned(credential, { issuerKey, certificate, docType = SIGNING_DOCTYPE, at,
-  allowPartial = false, classicalDeadline, classicalCoverage } = {}) {
+  allowPartial = false, classicalDeadlines, classicalCoverage } = {}) {
+  const deadlines = selectClassicalDeadlines(classicalDeadlines);
   const facts = issuerSignedAt(credential, { issuerKey, certificate, docType, allowPartial }, at);
   if (facts.issuerAlgorithm !== -7) return facts;
-  const coverage = requireClassicalCoverage({ deadline: classicalDeadline, coverage: classicalCoverage, at,
-    algorithm: 'ES256', role: 'ISSUER_AUTH', signature: decode(facts.issuerAuthBytes)[3] });
+  const coverage = requireClassicalCoverage({ deadlines, coverage: classicalCoverage, at,
+    algorithm: 'ecdsa-p256', role: 'ISSUER_AUTH', signature: decode(facts.issuerAuthBytes)[3] });
   return coverage ? { ...facts, classicalCoverage: [coverage] } : facts;
 }
 
@@ -239,9 +240,10 @@ function verifySigningCredentialInternal(credential, {
   issuerKey, certificate, docType = SIGNING_DOCTYPE, namespace = SIGNING_NAMESPACE,
   profileID = BASE_PROFILE, documentKeyMode = 'INDEPENDENT_PQ', authorizeIssuer, resolveStatus,
   stateTime, knowledgeTime, statusEvidence, trustAnchorCertificate,
-  allowLegacyClassical = false, classicalDeadline, classicalCoverage,
+  allowLegacyClassical = false, classicalDeadlines, classicalCoverage,
 } = {}, deferMissingStatus = false) {
   requireThat(integer(stateTime) && integer(knowledgeTime) && stateTime <= knowledgeTime, 'MDOC_VALIDATION_TIME');
+  const deadlines = selectClassicalDeadlines(classicalDeadlines);
   const retainedStatusEvidence = statusEvidence === undefined ? undefined : copy(statusEvidence);
   // The ES256 issuerAuth deadline is judged once below, after the selected profile admits v2.
   const validated = issuerSignedAt(credential, { issuerKey, certificate, docType, allowPartial: false }, stateTime);
@@ -258,8 +260,8 @@ function verifySigningCredentialInternal(credential, {
     validated.holderPublicKey.asymmetricKeyType === 'ml-dsa-65', 'MDOC_PQC_AUTHENTICATION_REQUIRED');
   else requireThat(validated.issuerAlgorithm === -7 && p256(validated.holderPublicKey),
     'MDOC_LEGACY_AUTHENTICATION_REQUIRED');
-  const issuerCoverage = pqProfile ? undefined : requireClassicalCoverage({ deadline: classicalDeadline,
-    coverage: classicalCoverage, at: stateTime, algorithm: 'ES256', role: 'ISSUER_AUTH',
+  const issuerCoverage = pqProfile ? undefined : requireClassicalCoverage({ deadlines,
+    coverage: classicalCoverage, at: stateTime, algorithm: 'ecdsa-p256', role: 'ISSUER_AUTH',
     signature: decode(validated.issuerAuthBytes)[3] });
   const pqPath = pqProfile ? verifyPqcCertificatePath(validated.certificateChain, trustAnchorCertificate, stateTime) : undefined;
   requireThat(Array.isArray(claims.get('allowed_purposes')) && claims.get('allowed_purposes').length === 1 && claims.get('allowed_purposes')[0] === 'DOCUMENT_SIGN', 'MDOC_PURPOSE');
@@ -407,13 +409,15 @@ export function verifySignedDocument(document, signature, credential, options) {
       throw new Error('Configured issuer key differs from exported key');
     const { docType, namespace, profileID, documentKeyMode, authorizeIssuer,
       resolveStatus, stateTime, knowledgeTime, allowLegacyClassical,
-      classicalDeadline, classicalCoverage } = options;
+      classicalDeadlines, classicalCoverage } = options;
     retainedOptions = { certificate: retainedCertificate, issuerKey,
       trustAnchorCertificate: retainedAnchor, requiredProtectedHeaders: retainedHeaders,
       statusEvidence: retainedStatus, docType, namespace, profileID,
       documentKeyMode, authorizeIssuer, resolveStatus, stateTime,
-      knowledgeTime, allowLegacyClassical, classicalDeadline, classicalCoverage };
+      knowledgeTime, allowLegacyClassical, classicalDeadlines, classicalCoverage };
   } catch { throw new Error('Untrusted document inputs could not be copied'); }
+  // Fix the deadline table before any callback can alter the caller's object.
+  retainedOptions.classicalDeadlines = selectClassicalDeadlines(retainedOptions.classicalDeadlines);
   const { result: validated, pendingStatusMissing } =
     verifySigningCredentialInternal(retainedCredential, retainedOptions, true);
   let documentSignature;
@@ -429,8 +433,8 @@ export function verifySignedDocument(document, signature, credential, options) {
   }
   if (pendingStatusMissing) throwSelectedMissingStatus();
   if (p256(validated.publicKey)) {
-    const documentCoverage = requireClassicalCoverage({ deadline: retainedOptions.classicalDeadline,
-      coverage: retainedOptions.classicalCoverage, at: retainedOptions.stateTime, algorithm: 'ES256',
+    const documentCoverage = requireClassicalCoverage({ deadlines: retainedOptions.classicalDeadlines,
+      coverage: retainedOptions.classicalCoverage, at: retainedOptions.stateTime, algorithm: 'ecdsa-p256',
       role: 'DOCUMENT_SIGNATURE', signature: documentSignature.signature });
     if (documentCoverage) return { ...validated, documentSignature,
       classicalCoverage: [...(validated.classicalCoverage ?? []), documentCoverage] };
