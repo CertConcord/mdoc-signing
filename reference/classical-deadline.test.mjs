@@ -126,7 +126,8 @@ test('coverage callback receives the S2 algorithm and SHA-256 signature hash', (
   assert.equal(covered.overall, 'VALID');
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0], { algorithm: 'ecdsa-p256', role: 'ISSUER_AUTH',
-    signatureHash: sha256hex(issuerSignature(entry)), deadline });
+    signatureHash: sha256hex(issuerSignature(entry)), deadline,
+    certificateHash: sha256hex(bytes(entry.certificate)) });
   assert.match(calls[0].signatureHash, /^[0-9a-f]{64}$/);
 });
 
@@ -190,6 +191,8 @@ test('a v2 ES256 document signature needs its own coverage', () => {
     ['ISSUER_AUTH', 'ecdsa-p256', sha256hex(issuerSignature(entry))],
     ['DOCUMENT_SIGNATURE', 'ecdsa-p256', sha256hex(decode(bytes(entry.signature))[3])]]);
   assert.deepEqual(covered.classicalCoverage.map(item => item.role), ['ISSUER_AUTH', 'DOCUMENT_SIGNATURE']);
+  assert.equal(calls[0].certificateHash, sha256hex(bytes(entry.certificate)));
+  assert.equal('certificateHash' in calls[1], false);
   assert.deepEqual(evaluateHistorical(entry, { classicalDeadlines: p256(deadline), classicalCoverage: input =>
     input.role === 'ISSUER_AUTH' ? { coverUpperBound: deadline - 1 } : undefined }), noPoe);
   assert.deepEqual(evaluateHistorical(entry, { classicalDeadlines: p256(deadline), classicalCoverage: input =>
@@ -218,6 +221,8 @@ test('a v2 ES256 holder signature at the deadline needs coverage', () => {
     ['HOLDER_SIGNATURE', 'ecdsa-p256', sha256hex(deviceSignature)]]);
   assert.deepEqual(verified.issuerFacts.classicalCoverage.map(item => item.role), ['ISSUER_AUTH']);
   assert.equal(verified.holderProof.classicalCoverage.role, 'HOLDER_SIGNATURE');
+  assert.equal(calls[0].certificateHash, sha256hex(certificate));
+  assert.equal('certificateHash' in calls[1], false);
   assert.throws(() => verifyAt({ classicalDeadlines: p256(holder.at), classicalCoverage: cover(holder.at) }),
     { code: CLASSICAL_DEADLINE_NO_POE, overall: 'INDETERMINATE' });
 });

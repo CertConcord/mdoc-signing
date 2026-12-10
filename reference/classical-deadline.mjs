@@ -67,13 +67,16 @@ function coverUpperBound(callback, input) {
 // proves a post-quantum layer over these exact signature bytes, bound strictly before the
 // deadline. Missing, failing or late coverage proves nothing, so the result is
 // INDETERMINATE rather than a forgery finding.
-export function requireClassicalCoverage({ deadlines, coverage, at, algorithm, role, signature }) {
+// certificate: the pinned DER certificate for an issuer signature; bare-key signatures omit it.
+export function requireClassicalCoverage({ deadlines, coverage, at, algorithm, role, signature, certificate }) {
   const deadline = selectClassicalDeadlines(deadlines)[algorithm];
   const callback = selectClassicalCoverage(coverage);
   if (at < deadline) return undefined;
   const signatureHash = createHash('sha256').update(signature).digest('hex');
-  const bound = callback === undefined ? undefined :
-    coverUpperBound(callback, Object.freeze({ algorithm, role, signatureHash, deadline }));
+  const certificateHash = certificate === undefined ? undefined :
+    createHash('sha256').update(certificate).digest('hex');
+  const query = { algorithm, role, signatureHash, deadline, ...(certificateHash ? { certificateHash } : {}) };
+  const bound = callback === undefined ? undefined : coverUpperBound(callback, Object.freeze(query));
   requireThat(bound !== undefined && bound < deadline, CLASSICAL_DEADLINE_NO_POE, 'INDETERMINATE');
-  return { role, algorithm, deadline, coverUpperBound: bound, signatureHash };
+  return { ...query, coverUpperBound: bound };
 }
