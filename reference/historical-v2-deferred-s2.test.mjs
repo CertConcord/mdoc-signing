@@ -249,6 +249,46 @@ test('the new status-authority option is read once only when selected', () => {
   assert.equal(calls, 3);
 });
 
+test('rejected historical selections do not read the v2 status-authority option', () => {
+  const pqVectors = JSON.parse(readFileSync(new URL('../vectors/pqc-presented-document.json', import.meta.url)));
+  const rejected = [
+    { input: pqVectors.base, trustAnchorCertificate: bytes(pqVectors.trust.rootCertificate),
+      allowLegacyClassical: undefined, reason: 'MDOC_HISTORICAL_S2_MODE' },
+    { input: base, trustAnchorCertificate: undefined,
+      allowLegacyClassical: false, reason: 'MDOC_PROFILE_UNSUPPORTED' },
+    { input: base, trustAnchorCertificate: undefined,
+      allowLegacyClassical: true, resolveStatus: () => ({ overall: 'VALID', status: 'GOOD' }),
+      reason: 'MDOC_HISTORICAL_STATUS_RESOLVER', overall: 'INVALID' },
+  ];
+  for (const { input, trustAnchorCertificate, allowLegacyClassical, resolveStatus,
+    reason, overall = 'UNSUPPORTED' } of rejected) {
+    let reads = 0;
+    const certificate = bytes(input.certificate);
+    const options = { certificate, issuerKey: new X509Certificate(certificate).publicKey,
+      trustAnchorCertificate, profileID: input.profileID,
+      documentKeyMode: input.documentKeyMode, allowLegacyClassical,
+      resolveStatus,
+      historicalS2: 'DEFERRED_V2', stateTime: input.stateTime,
+      knowledgeTime: input.knowledgeTime ?? input.stateTime + 1,
+      statusEvidence: input.statusEvidence };
+    Object.defineProperty(options, 'authorizeStatusIssuer', {
+      get() { reads++; throw new Error('unselected v2 status authority was read'); },
+    });
+    let credential;
+    try { verifySigningCredential(bytes(input.credential), options); }
+    catch (error) { credential = validationFailure(error); }
+    const document = evaluateSignedDocument(bytes(input.document), bytes(input.signature),
+      bytes(input.credential), options);
+    const presentation = evaluatePresentedSignedDocument(bytes(input.document),
+      bytes(input.signature), bytes(input.credential), bytes(input.deviceSigned),
+      bytes(input.sessionTranscript), options);
+    for (const result of [credential, document, presentation])
+      assert.deepEqual({ overall: result.overall, reason: result.reason },
+        { overall, reason });
+    assert.equal(reads, 0);
+  }
+});
+
 test('the selected mode rejects a caller-supplied status decision and does not change default v2', () => {
   const input = base, certificate = bytes(input.certificate);
   const options = { certificate, issuerKey: new X509Certificate(certificate).publicKey,

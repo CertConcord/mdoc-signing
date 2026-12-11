@@ -138,7 +138,8 @@ export function verifyPresentedSignedDocument(document, signature, credential,
     const { issuerKey, docType, namespace, profileID, documentKeyMode,
       authorizeIssuer, resolveStatus, stateTime, knowledgeTime, allowLegacyClassical,
       classicalDeadlines, classicalCoverage, historicalS2 } = options;
-    const authorizeStatusIssuer = historicalS2 === 'DEFERRED_V2' ?
+    const authorizeStatusIssuer = historicalS2 === 'DEFERRED_V2' && resolveStatus === undefined &&
+      allowLegacyClassical === true && isLegacyClassicalProfile(profileID ?? BASE_PROFILE) ?
       options.authorizeStatusIssuer : undefined;
     selectedOptions = { issuerKey, certificate, docType, namespace, profileID,
       documentKeyMode, authorizeIssuer, resolveStatus, stateTime, knowledgeTime,

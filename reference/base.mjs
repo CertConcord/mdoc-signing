@@ -297,11 +297,11 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
   requireThat(historicalS2 === undefined || historicalS2 === 'DEFERRED_V2',
     'MDOC_HISTORICAL_S2_MODE', 'UNSUPPORTED');
   const deferredV2 = historicalS2 === 'DEFERRED_V2';
-  const authorizeStatusIssuer = deferredV2 ? options.authorizeStatusIssuer : undefined;
   requireThat(!deferredV2 || !pqProfile, 'MDOC_HISTORICAL_S2_MODE', 'UNSUPPORTED');
   requireThat(!deferredV2 || resolveStatus === undefined,
     'MDOC_HISTORICAL_STATUS_RESOLVER');
   requireThat(pqProfile || (allowLegacyClassical === true && isLegacyClassicalProfile(profileID)), 'MDOC_PROFILE_UNSUPPORTED', 'UNSUPPORTED');
+  const authorizeStatusIssuer = deferredV2 ? options.authorizeStatusIssuer : undefined;
   if (pqProfile) requireThat(validated.issuerAlgorithm === -49 &&
     validated.holderPublicKey.asymmetricKeyType === 'ml-dsa-65', 'MDOC_PQC_AUTHENTICATION_REQUIRED');
   else requireThat(validated.issuerAlgorithm === -7 && p256(validated.holderPublicKey),
@@ -493,7 +493,8 @@ export function verifySignedDocument(document, signature, credential, options) {
     const { docType, namespace, profileID, documentKeyMode, authorizeIssuer,
       resolveStatus, stateTime, knowledgeTime, allowLegacyClassical,
       classicalDeadlines, classicalCoverage, historicalS2 } = options;
-    const authorizeStatusIssuer = historicalS2 === 'DEFERRED_V2' ?
+    const authorizeStatusIssuer = historicalS2 === 'DEFERRED_V2' && resolveStatus === undefined &&
+      allowLegacyClassical === true && isLegacyClassicalProfile(profileID ?? BASE_PROFILE) ?
       options.authorizeStatusIssuer : undefined;
     retainedOptions = { certificate: retainedCertificate, issuerKey,
       trustAnchorCertificate: retainedAnchor, requiredProtectedHeaders: retainedHeaders,
