@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createPublicKey, verify, X509Certificate } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 import { BASE_PROFILE, evaluateSignedDocument, verifyIssuerSigned } from './base.mjs';
-import { verifyHolderAuthentication } from './holder-auth.mjs';
+import { evaluatePresentedSignedDocument, verifyHolderAuthentication } from './holder-auth.mjs';
 import { coseJWK, decode, encode, get, unembed } from './cbor.mjs';
 
 const vectors = JSON.parse(readFileSync(new URL('../vectors/pqc-holder-ca-key-role.json', import.meta.url)));
@@ -37,13 +37,14 @@ function statusDecision({ evidence, reference, certificate, knowledgeTime, statu
   assert.equal(list[reference.idx >> 3] & (1 << (reference.idx & 7)), 0);
   return { status: 'GOOD', overall: 'VALID', algorithm: header.alg };
 }
-function options() {
+function options(calls) {
   return { certificate: bytes(vectors.base.certificate), issuerKey: leaf.publicKey,
     trustAnchorCertificate: bytes(vectors.trust.rootCertificate),
     profileID: BASE_PROFILE, documentKeyMode: 'INDEPENDENT_PQ',
     stateTime: vectors.base.stateTime, knowledgeTime: vectors.base.knowledgeTime,
     statusEvidence: vectors.base.statusEvidence,
     authorizeIssuer: context => {
+      calls.issuer++;
       assert.deepEqual(context.trustAnchorCertificate, root.raw);
       assert.equal(context.certificateChain.length, 2);
       assert.deepEqual(context.certificateChain[1], intermediate.raw);
@@ -51,7 +52,10 @@ function options() {
       assert(root.verify(root.publicKey) && intermediate.verify(root.publicKey) &&
         leaf.verify(intermediate.publicKey));
       return { overall: 'VALID' };
-    }, resolveStatus: statusDecision };
+    }, resolveStatus: request => {
+      calls.status++;
+      return statusDecision(request);
+    } };
 }
 for (const entry of vectors.cases) test('serialized PQ holder/CA key-role separation: ' + entry.id, () => {
   const credential = bytes(entry.credential), signature = bytes(entry.signature);
@@ -90,8 +94,14 @@ for (const entry of vectors.cases) test('serialized PQ holder/CA key-role separa
     reference: { uri: vectors.trust.statusURI, idx: 1 },
     certificate: bytes(vectors.base.certificate), knowledgeTime: vectors.base.knowledgeTime,
     statusAlgorithm: 'ML-DSA-65' }).status, 'GOOD');
-  const actual = evaluateSignedDocument(bytes(vectors.base.document), signature,
-    credential, options());
-  assert.deepEqual({ overall: actual.overall, ...(actual.reason ? { reason: actual.reason } : {}) },
-    entry.expected);
+  const calls = { issuer: 0, status: 0 }, selected = options(calls);
+  for (const actual of [
+    evaluateSignedDocument(bytes(vectors.base.document), signature,
+      credential, selected),
+    evaluatePresentedSignedDocument(bytes(vectors.base.document), signature,
+      credential, deviceSigned, bytes(vectors.base.transcript), selected),
+  ]) assert.deepEqual({ overall: actual.overall,
+    ...(actual.reason ? { reason: actual.reason } : {}) }, entry.expected);
+  assert.deepEqual(calls, entry.expected.reason === 'MDOC_KEY_ROLE_COLLISION' ?
+    { issuer: 0, status: 0 } : { issuer: 2, status: 2 });
 });

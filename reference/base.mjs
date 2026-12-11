@@ -352,6 +352,8 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
   const authorization = externalDecision(authorizeIssuer, { ...common, certificate: ownedBytes(validated.certificateBytes),
     certificateChain: validated.certificateChain.map(ownedBytes),
     trustAnchorCertificate: pqPath && ownedBytes(pqPath.trustAnchorCertificate),
+    ...(pqProfile ? { msoValidity: { signed: validated.validity.signed,
+      validFrom: validated.validity.validFrom, validUntil: validated.validity.validUntil } } : {}),
     credentialID: ownedBytes(claims.get('credential_id')) }, 'MDOC_ISSUER_AUTHORIZATION');
   requireThat(authorization.overall === 'VALID', 'MDOC_ISSUER_AUTHORIZATION', authorization.overall);
   const statusRequest = { ...common, reference: { uri: reference.get('uri'), idx: reference.get('idx') }, credentialID: ownedBytes(claims.get('credential_id')), certificate: ownedBytes(validated.certificateBytes),
