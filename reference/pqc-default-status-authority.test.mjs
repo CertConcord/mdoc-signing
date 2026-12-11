@@ -9,7 +9,8 @@ import { evaluatePresentedSignedDocument } from './holder-auth.mjs';
 import { verifyPqStatusToken } from './pq-status-token.mjs';
 
 const policy = JSON.parse(readFileSync(new URL('../vectors/pqc-default-status-authority.json', import.meta.url)));
-const original = readFileSync(new URL('../vectors/pqc-holder-document-relation.json', import.meta.url));
+assert.match(policy.source.vector, /^vectors\/[a-z0-9-]+\.json$/);
+const original = readFileSync(new URL('../' + policy.source.vector, import.meta.url));
 const corpus = JSON.parse(original);
 const bytes = value => Buffer.from(value, 'hex');
 const digest = value => createHash('sha256').update(value).digest('hex');
