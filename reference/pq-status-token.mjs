@@ -117,6 +117,9 @@ function uniqueJson(bytes) {
   return result;
 }
 
+// Shared strict parsing for the explicitly selected historical status JWS verifier.
+export { base64url, uniqueJson };
+
 // This synchronous single-token verifier selects mathematics and historical
 // coverage. A separate status signer requires an explicit external policy.
 export function verifyPqStatusToken(request, { selectedURI, selectedAudience,

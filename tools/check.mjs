@@ -64,4 +64,5 @@ assert.deepEqual(runtime.modules,readdirSync(join(root,'reference')).filter(name
 function walk(dir=''){for(const e of readdirSync(join(root,dir),{withFileTypes:true})){if(['.git','.runtime','node_modules'].includes(e.name))continue;const p=join(dir,e.name);if(e.isDirectory())walk(p);else{const t=readFileSync(join(root,p),'utf8');assert(!/\p{Script=Han}/u.test(t),p);assert(!/-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/.test(t),p);assert(!/github_pat_[A-Za-z0-9_]{40,}|gh[pousr]_[A-Za-z0-9]{30,}/.test(t),p);}}}
 walk();
 await import('./check-pqc-generators.mjs');
+await import('./check-v2-deferred-s2.mjs');
 console.log('Draft sources, cases and publication content verified');
