@@ -247,7 +247,7 @@ for (const entry of authorityTimes.cases) test('external PQ status authority tim
   assert.equal(claims.iss === trust.statusIssuer,
     !entry.id.endsWith('wrong-issuer'));
   assert.equal(claims.sub, trust.statusURI);
-  assert.equal(base.stateTime, base.knowledgeTime);
+  assert(base.stateTime < base.knowledgeTime);
   assert.equal(claims.iat <= base.stateTime,
     !entry.id.endsWith('future-issue'));
   assert(base.stateTime < claims.exp);
@@ -258,6 +258,7 @@ for (const entry of authorityTimes.cases) test('external PQ status authority tim
   function run(presented) {
     const counts = { issuerAuthorization: 0, statusResolution: 0,
       statusAuthorization: 0 };
+    let authorization, issuerFacts, statusRequest;
     const policy = {
       identity: trust.statusIssuer, documentIssuer: trust.issuer,
       certificate: bytes(base.statusCertificate),
@@ -266,31 +267,9 @@ for (const entry of authorityTimes.cases) test('external PQ status authority tim
         sharedIntermediateCertificate: bytes(base.intermediateCertificate),
       } : {}),
       authorize(facts) {
-        assert.equal(this, policy);
         counts.statusAuthorization++;
-        assert.equal(facts.documentIssuer, trust.issuer);
-        assert.equal(facts.statusIssuer, trust.statusIssuer);
-        assert.equal(facts.statusURI, trust.statusURI);
-        assert.equal(facts.stateTime, base.stateTime);
-        assert.equal(facts.knowledgeTime, base.knowledgeTime);
-        for (const field of ['iat', 'exp', 'ttl'])
-          assert.equal(facts[field], claims[field]);
-        assert.equal(Object.hasOwn(facts, 'nbf'), Object.hasOwn(claims, 'nbf'));
-        if (Object.hasOwn(claims, 'nbf')) assert.equal(facts.nbf, claims.nbf);
-        assert.deepEqual(Buffer.from(facts.documentCertificate), bytes(base.certificate));
-        assert.deepEqual(Buffer.from(facts.statusCertificate), bytes(base.statusCertificate));
-        assert.deepEqual(Buffer.from(facts.trustAnchorCertificate),
-          bytes(base.trustAnchorCertificate));
-        assert.equal(Object.hasOwn(facts, 'intermediateCertificate'), isShared);
-        if (isShared) {
-          assert.deepEqual(Buffer.from(facts.intermediateCertificate),
-            bytes(base.intermediateCertificate));
-          assert.deepEqual(facts.documentCertificateChain.map(value => Buffer.from(value)),
-            [bytes(base.certificate), bytes(base.intermediateCertificate)]);
-          assert.deepEqual(facts.statusCertificateChain.map(value => Buffer.from(value)),
-            [bytes(base.statusCertificate), bytes(base.intermediateCertificate)]);
-        }
-        return facts.iat < trust.authorizationCutoff;
+        authorization = { receiver: this, facts };
+        return authorization.returned = facts.iat < trust.authorizationCutoff;
       },
     };
     const request = {
@@ -319,14 +298,12 @@ for (const entry of authorityTimes.cases) test('external PQ status authority tim
         statusEvidence: entry.statusEvidence,
         authorizeIssuer(facts) {
           counts.issuerAuthorization++;
-          assert.equal(facts.issuer, trust.issuer);
-          assert.equal(facts.purpose, 'DOCUMENT_SIGN');
+          issuerFacts = facts;
           return { overall: 'VALID' };
         },
         resolveStatus(facts) {
           counts.statusResolution++;
-          assert.equal(facts.stateTime, base.stateTime);
-          assert.equal(facts.knowledgeTime, base.knowledgeTime);
+          statusRequest = facts;
           return verifyPqStatusToken(facts, selected);
         },
       };
@@ -343,6 +320,41 @@ for (const entry of authorityTimes.cases) test('external PQ status authority tim
       statusResolution: presented === null ? 0 : 1,
       statusAuthorization: entry.authorizationCalls,
     });
+    if (presented !== null) {
+      assert.equal(issuerFacts.issuer, trust.issuer);
+      assert.equal(issuerFacts.purpose, 'DOCUMENT_SIGN');
+      assert.equal(statusRequest.stateTime, base.stateTime);
+      assert.equal(statusRequest.knowledgeTime, base.knowledgeTime);
+    }
+    assert.equal(authorization === undefined, entry.authorizationCalls === 0);
+    if (authorization) {
+      assert.equal(authorization.receiver, policy);
+      const facts = authorization.facts;
+      assert.equal(facts.documentIssuer, trust.issuer);
+      assert.equal(facts.statusIssuer, trust.statusIssuer);
+      assert.equal(facts.statusURI, trust.statusURI);
+      assert.equal(facts.stateTime, base.stateTime);
+      assert.equal(facts.knowledgeTime, base.knowledgeTime);
+      for (const field of ['iat', 'exp', 'ttl'])
+        assert.equal(facts[field], claims[field]);
+      assert.equal(Object.hasOwn(facts, 'nbf'), Object.hasOwn(claims, 'nbf'));
+      if (Object.hasOwn(claims, 'nbf')) assert.equal(facts.nbf, claims.nbf);
+      assert.deepEqual(Buffer.from(facts.documentCertificate), bytes(base.certificate));
+      assert.deepEqual(Buffer.from(facts.statusCertificate), bytes(base.statusCertificate));
+      assert.deepEqual(Buffer.from(facts.trustAnchorCertificate),
+        bytes(base.trustAnchorCertificate));
+      assert.equal(Object.hasOwn(facts, 'intermediateCertificate'), isShared);
+      if (isShared) {
+        assert.deepEqual(Buffer.from(facts.intermediateCertificate),
+          bytes(base.intermediateCertificate));
+        assert.deepEqual(facts.documentCertificateChain.map(value => Buffer.from(value)),
+          [bytes(base.certificate), bytes(base.intermediateCertificate)]);
+        assert.deepEqual(facts.statusCertificateChain.map(value => Buffer.from(value)),
+          [bytes(base.statusCertificate), bytes(base.intermediateCertificate)]);
+      }
+      assert.equal(authorization.returned,
+        !entry.id.endsWith('after-cutoff'));
+    }
   }
   for (const presented of [null, false, true]) run(presented);
 });

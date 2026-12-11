@@ -288,11 +288,11 @@ const withNbf = token(statusSigner.privateKey,
 const wrongAudience = token(statusSigner.privateKey,
   { iat: at - 20, exp: at + 280, aud: 'https://other.example/mdoc' });
 const futureNbf = token(statusSigner.privateKey,
-  { iat: at - 20, exp: at + 280, nbf: at + 1 });
+  { iat: at - 20, exp: at + 280, nbf: at + 3 });
 const wrongIssuer = token(statusSigner.privateKey,
   { iat: at - 20, exp: at + 280, iss: 'https://other.example/status-issuer' });
 const futureIssue = token(statusSigner.privateKey,
-  { iat: at + 1, exp: at + 301 });
+  { iat: at + 3, exp: at + 303 });
 const lateSharedStatusDER = certificate({ subjectKey: statusSigner.publicKey,
   signerKey: intermediate.privateKey, subject: 'Status Issuer Late',
   issuer: intermediateName, serial: 8026, ca: false, eku: STATUS_EKU,
@@ -310,7 +310,7 @@ const authorityTimes = {
   profile: 'mdoc-signing-draft-03-external-pq-status-authority-times',
   sourceMaturity: 'Experimental profile; RFC 7519 is published and Token Status List draft-21 is public working text',
   trust: { ...vectors.trust, selectedAudience: audience, authorizationCutoff: at - 15 },
-  base: { ...vectors.base,
+  base: { ...vectors.base, knowledgeTime: at + 2,
     holderPublicKey: hex(holder.publicKey.export({ type: 'spki', format: 'der' })) },
   modes: {
     sharedIntermediate: { statusCertificate: hex(statusDER) },
