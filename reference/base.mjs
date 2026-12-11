@@ -123,8 +123,13 @@ function issuerAuth(value) {
     critical: headers.has(2) };
 }
 
-function issuerSignedFacts(credential, { issuerKey, certificate, docType = SIGNING_DOCTYPE, allowPartial = false }, at) {
-  const bytes = isNativeBuffer(credential) ? nativeUint8Copy(boundedCborView(credential)) : encode(credential);
+function selectedIssuerCredential(credential, boundedStructured = false) {
+  if (isNativeBuffer(credential)) return nativeUint8Copy(boundedCborView(credential));
+  return boundedStructured ? nativeUint8Copy(encodeBounded(credential)) : encode(credential);
+}
+
+function issuerSignedFacts(credential, { issuerKey, certificate, docType = SIGNING_DOCTYPE, allowPartial = false }, at, selectedBytes) {
+  const bytes = selectedBytes ?? selectedIssuerCredential(credential);
   const is = decode(bytes);
   fields(is, ['nameSpaces', 'issuerAuth']);
   requireThat(types.isUint8Array(certificate), 'MDOC_CERTIFICATE');
@@ -193,22 +198,26 @@ function issuerSignedFacts(credential, { issuerKey, certificate, docType = SIGNI
 }
 
 // Original-byte mathematics and structure only, with no evaluation time or admission verdict.
-export function inspectIssuerSigned(credential, { issuerKey, certificate, docType = SIGNING_DOCTYPE, allowPartial = false } = {}) {
-  return issuerSignedFacts(credential, { issuerKey, certificate, docType, allowPartial });
+export function inspectIssuerSigned(credential, options = {}) {
+  const selectedBytes = selectedIssuerCredential(credential, true);
+  const { issuerKey, certificate, docType = SIGNING_DOCTYPE, allowPartial = false } = options;
+  return issuerSignedFacts(credential, { issuerKey, certificate, docType, allowPartial }, undefined, selectedBytes);
 }
 
-function issuerSignedAt(credential, { issuerKey, certificate, docType = SIGNING_DOCTYPE, allowPartial = false }, at) {
+function issuerSignedAt(credential, { issuerKey, certificate, docType = SIGNING_DOCTYPE, allowPartial = false }, at, selectedBytes) {
   requireThat(integer(at), 'MDOC_STATE_TIME');
-  return issuerSignedFacts(credential, { issuerKey, certificate, docType, allowPartial }, at);
+  return issuerSignedFacts(credential, { issuerKey, certificate, docType, allowPartial }, at, selectedBytes);
 }
 
 // Cryptographic issuer authentication at an explicit time. This does not admit an issuer.
 // An ES256 issuerAuth at or after the classical deadline also needs post-quantum coverage.
-export function verifyIssuerSigned(credential, { issuerKey, certificate, docType = SIGNING_DOCTYPE, at,
-  allowPartial = false, classicalDeadlines, classicalCoverage } = {}) {
+export function verifyIssuerSigned(credential, options = {}) {
+  const selectedBytes = selectedIssuerCredential(credential, true);
+  const { issuerKey, certificate, docType = SIGNING_DOCTYPE, at,
+    allowPartial = false, classicalDeadlines, classicalCoverage } = options;
   const { classicalDeadlines: deadlines, classicalCoverage: coverage } =
     selectClassicalOptions({ classicalDeadlines, classicalCoverage });
-  const facts = issuerSignedAt(credential, { issuerKey, certificate, docType, allowPartial }, at);
+  const facts = issuerSignedAt(credential, { issuerKey, certificate, docType, allowPartial }, at, selectedBytes);
   if (facts.issuerAlgorithm !== -7) return facts;
   // Without a certificate binding, coverage of the signature value cannot be attributed to
   // this certificate, so the callback is not consulted.
@@ -220,9 +229,10 @@ export function verifyIssuerSigned(credential, { issuerKey, certificate, docType
 
 // Historical composition verifies the issuer signature and its H validity before the
 // caller judges the exact signature's S2 deadline at K. This is not final admission.
-export function verifyIssuerSignedDeferred(credential, { issuerKey, certificate,
-  docType = SIGNING_DOCTYPE, at, allowPartial = false } = {}) {
-  const facts = issuerSignedAt(credential, { issuerKey, certificate, docType, allowPartial }, at);
+export function verifyIssuerSignedDeferred(credential, options = {}) {
+  const selectedBytes = selectedIssuerCredential(credential, true);
+  const { issuerKey, certificate, docType = SIGNING_DOCTYPE, at, allowPartial = false } = options;
+  const facts = issuerSignedAt(credential, { issuerKey, certificate, docType, allowPartial }, at, selectedBytes);
   requireThat(facts.issuerAlgorithm === -7 && facts.certificateBound,
     'MDOC_LEGACY_AUTHENTICATION_REQUIRED');
   return { ...facts, overall: 'INDETERMINATE', reason: 'MDOC_CLASSICAL_S2_PENDING' };
@@ -272,7 +282,7 @@ function throwSelectedMissingStatus() {
   try { requireThat(false, 'MDOC_STATUS_MISSING', 'INDETERMINATE'); }
   catch (error) { selectedMissingStatusFailures.add(error); throw error; }
 }
-function verifySigningCredentialInternal(credential, options = {}, deferMissingStatus = false) {
+function verifySigningCredentialInternal(credential, options = {}, deferMissingStatus = false, selectedBytes) {
   const {
   issuerKey, certificate, docType = SIGNING_DOCTYPE, namespace = SIGNING_NAMESPACE,
   profileID = BASE_PROFILE, documentKeyMode = 'INDEPENDENT_PQ', authorizeIssuer, resolveStatus,
@@ -285,7 +295,7 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
     selectClassicalOptions({ classicalDeadlines, classicalCoverage });
   const retainedStatusEvidence = statusEvidence === undefined ? undefined : copy(statusEvidence);
   // The ES256 issuerAuth deadline is judged once below, after the selected profile admits v2.
-  const validated = issuerSignedAt(credential, { issuerKey, certificate, docType, allowPartial: false }, stateTime);
+  const validated = issuerSignedAt(credential, { issuerKey, certificate, docType, allowPartial: false }, stateTime, selectedBytes);
   requireThat(validated.certificateBound, 'MDOC_CERTIFICATE_BINDING_REQUIRED');
   requireThat(!validated.mso.has('status'), 'MDOC_MSO_STATUS_UNSUPPORTED', 'UNSUPPORTED');
   const claims = validated.claims.get(namespace);
@@ -399,7 +409,8 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
 }
 
 export function verifySigningCredential(credential, options) {
-  return verifySigningCredentialInternal(credential, options).result;
+  const selectedBytes = selectedIssuerCredential(credential, true);
+  return verifySigningCredentialInternal(credential, options, false, selectedBytes).result;
 }
 
 function signatureParameters(document, options, signing = false) {
