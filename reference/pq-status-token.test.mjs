@@ -102,6 +102,51 @@ const selectedTokens = load('pq-status-token');
 const selectedCertificate = bytes(selectedTokens.certificate);
 const selectedRoot = new X509Certificate(bytes(selectedTokens.rootCertificate));
 const selectedLeaf = new X509Certificate(selectedCertificate);
+test('selected audience is read only for a signed aud claim', () => {
+  const selectedRequest = entry => ({
+    evidence: entry.evidence, reference: selectedTokens.reference,
+    certificate: selectedCertificate, stateTime: selectedTokens.stateTime,
+    knowledgeTime: selectedTokens.knowledgeTime, statusAlgorithm: 'ML-DSA-65',
+  });
+  const withoutAud = selectedTokens.cases.find(entry =>
+    entry.id === 'pq-status-token-selected-good');
+  const unusedAudience = { selectedURI: selectedTokens.selectedURI };
+  Object.defineProperty(unusedAudience, 'selectedAudience', { get() {
+    throw new Error('unselected audience was read');
+  } });
+  assert.equal(verifyPqStatusToken(selectedRequest(withoutAud), unusedAudience).status, 'GOOD');
+  const defaultRequest = selectedRequest(withoutAud);
+  Object.defineProperty(defaultRequest, 'trustAnchorCertificate', { get() {
+    throw new Error('unselected external trust anchor was read');
+  } });
+  assert.equal(verifyPqStatusToken(defaultRequest, unusedAudience).status, 'GOOD');
+  const base = selectedTokens.base;
+  const completeOptions = {
+    certificate: selectedCertificate, issuerKey: selectedLeaf.publicKey,
+    trustAnchorCertificate: bytes(selectedTokens.rootCertificate),
+    profileID: base.profileID, documentKeyMode: base.documentKeyMode,
+    stateTime: selectedTokens.stateTime, knowledgeTime: selectedTokens.knowledgeTime,
+    statusEvidence: withoutAud.evidence,
+    authorizeIssuer: () => ({ overall: 'VALID' }),
+    resolveStatus: context => verifyPqStatusToken(context, unusedAudience),
+  };
+  assert.equal(evaluateSignedDocument(bytes(base.document), bytes(base.signature),
+    bytes(base.credential), completeOptions).overall, 'VALID');
+  assert.equal(evaluatePresentedSignedDocument(bytes(base.document), bytes(base.signature),
+    bytes(base.credential), bytes(base.deviceSigned), bytes(base.sessionTranscript),
+    completeOptions).overall, 'VALID');
+
+  const withAud = selectedTokens.cases.find(entry =>
+    entry.id === 'pq-status-token-selected-audience');
+  let audienceReads = 0;
+  const selectedAudience = { selectedURI: selectedTokens.selectedURI };
+  Object.defineProperty(selectedAudience, 'selectedAudience', { get() {
+    audienceReads++;
+    return 'https://selected.example/rp';
+  } });
+  assert.equal(verifyPqStatusToken(selectedRequest(withAud), selectedAudience).status, 'GOOD');
+  assert.equal(audienceReads, 1);
+});
 test('selected status signer has a valid synthetic ML-DSA path', () => {
   assert.equal(selectedRoot.publicKey.asymmetricKeyType, 'ml-dsa-65');
   assert(selectedRoot.verify(selectedRoot.publicKey));
