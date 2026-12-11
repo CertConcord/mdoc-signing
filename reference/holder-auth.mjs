@@ -137,8 +137,9 @@ export function verifyPresentedSignedDocument(document, signature, credential,
     const statusEvidence = configuredStatus === undefined ? undefined : decode(encodeBounded(configuredStatus));
     const { issuerKey, docType, namespace, profileID, documentKeyMode,
       authorizeIssuer, resolveStatus, stateTime, knowledgeTime, allowLegacyClassical,
-      classicalDeadlines, classicalCoverage, historicalS2,
-      authorizeStatusIssuer } = options;
+      classicalDeadlines, classicalCoverage, historicalS2 } = options;
+    const authorizeStatusIssuer = historicalS2 === 'DEFERRED_V2' ?
+      options.authorizeStatusIssuer : undefined;
     selectedOptions = { issuerKey, certificate, docType, namespace, profileID,
       documentKeyMode, authorizeIssuer, resolveStatus, stateTime, knowledgeTime,
       statusEvidence, trustAnchorCertificate, requiredProtectedHeaders, allowLegacyClassical,

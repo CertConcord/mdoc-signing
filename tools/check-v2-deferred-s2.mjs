@@ -13,8 +13,10 @@ try {
     [fileURLToPath(new URL('./build-v2-deferred-s2.mjs', import.meta.url)), output],
     { stdio: 'pipe' });
   const generated = JSON.parse(readFileSync(output));
-  assert.deepEqual(generated.cases.map(item => [item.id, item.expected]),
-    saved.cases.map(item => [item.id, item.expected]));
+  const contract = item => [item.id, item.expected,
+    item.componentDocumentExpected, item.componentPresentationExpected,
+    item.derivedRoles ?? []];
+  assert.deepEqual(generated.cases.map(contract), saved.cases.map(contract));
   assert.equal(new Set(generated.cases.map(item => item.id)).size, generated.cases.length);
   execFileSync(process.execPath,
     ['--test', fileURLToPath(new URL('../reference/historical-v2-deferred-s2.test.mjs', import.meta.url))],

@@ -272,13 +272,14 @@ function throwSelectedMissingStatus() {
   try { requireThat(false, 'MDOC_STATUS_MISSING', 'INDETERMINATE'); }
   catch (error) { selectedMissingStatusFailures.add(error); throw error; }
 }
-function verifySigningCredentialInternal(credential, {
+function verifySigningCredentialInternal(credential, options = {}, deferMissingStatus = false) {
+  const {
   issuerKey, certificate, docType = SIGNING_DOCTYPE, namespace = SIGNING_NAMESPACE,
   profileID = BASE_PROFILE, documentKeyMode = 'INDEPENDENT_PQ', authorizeIssuer, resolveStatus,
   stateTime, knowledgeTime, statusEvidence, trustAnchorCertificate,
   allowLegacyClassical = false, classicalDeadlines, classicalCoverage,
-  historicalS2, authorizeStatusIssuer,
-} = {}, deferMissingStatus = false) {
+  historicalS2,
+  } = options;
   requireThat(integer(stateTime) && integer(knowledgeTime) && stateTime <= knowledgeTime, 'MDOC_VALIDATION_TIME');
   const { classicalDeadlines: deadlines, classicalCoverage: coverage } =
     selectClassicalOptions({ classicalDeadlines, classicalCoverage });
@@ -296,6 +297,7 @@ function verifySigningCredentialInternal(credential, {
   requireThat(historicalS2 === undefined || historicalS2 === 'DEFERRED_V2',
     'MDOC_HISTORICAL_S2_MODE', 'UNSUPPORTED');
   const deferredV2 = historicalS2 === 'DEFERRED_V2';
+  const authorizeStatusIssuer = deferredV2 ? options.authorizeStatusIssuer : undefined;
   requireThat(!deferredV2 || !pqProfile, 'MDOC_HISTORICAL_S2_MODE', 'UNSUPPORTED');
   requireThat(!deferredV2 || resolveStatus === undefined,
     'MDOC_HISTORICAL_STATUS_RESOLVER');
@@ -325,6 +327,7 @@ function verifySigningCredentialInternal(credential, {
     [validated.certificateBytes];
   const issuerPathKeys = issuerPathCertificates.map(value => spki(certificateDetails(value).publicKey));
   const holderKeyBytes = spki(validated.holderPublicKey);
+  if (deferredV2) requireThat(!same(keyBytes, holderKeyBytes), 'MDOC_KEY_ROLE_COLLISION');
   requireThat(issuerPathKeys.every(value =>
     !same(keyBytes, value) && (!pqProfile || !same(holderKeyBytes, value))),
   'MDOC_KEY_ROLE_COLLISION');
@@ -478,8 +481,9 @@ export function verifySignedDocument(document, signature, credential, options) {
       throw new Error('Configured issuer key differs from exported key');
     const { docType, namespace, profileID, documentKeyMode, authorizeIssuer,
       resolveStatus, stateTime, knowledgeTime, allowLegacyClassical,
-      classicalDeadlines, classicalCoverage, historicalS2,
-      authorizeStatusIssuer } = options;
+      classicalDeadlines, classicalCoverage, historicalS2 } = options;
+    const authorizeStatusIssuer = historicalS2 === 'DEFERRED_V2' ?
+      options.authorizeStatusIssuer : undefined;
     retainedOptions = { certificate: retainedCertificate, issuerKey,
       trustAnchorCertificate: retainedAnchor, requiredProtectedHeaders: retainedHeaders,
       statusEvidence: retainedStatus, docType, namespace, profileID,

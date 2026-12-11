@@ -58,7 +58,7 @@ const claims = {
 };
 const credential = issueLegacyIssuerSigned({ namespaces: { [SIGNING_NAMESPACE]: claims },
   holderJWK: holder.publicKey.export({ format: 'jwk' }), certificate,
-  privateKey: issuer.privateKey, signed: h - 10, validFrom: h, validUntil: h + 500 });
+  privateKey: issuer.privateKey, signed: h - 10, validFrom: h - 2, validUntil: h + 500 });
 const documentPrepared = prepareLegacyDocumentSignature(document,
   { credential, publicKey: documentKey.publicKey });
 const documentSignature = documentPrepared.finish(sign('sha256', documentPrepared.tbs,
@@ -69,6 +69,16 @@ const alternateDocumentPrepared = prepareLegacyDocumentSignature(document,
 const alternateDocumentSignature = alternateDocumentPrepared.finish(sign('sha256',
   alternateDocumentPrepared.tbs,
   { key: documentKey.privateKey, dsaEncoding: 'ieee-p1363' }));
+const sameKeySPKI = spki(holder.publicKey);
+const sameKeyCredential = issueLegacyIssuerSigned({
+  namespaces: { [SIGNING_NAMESPACE]: { ...claims, signing_key: sameKeySPKI,
+    signing_key_id: hash('sha512', sameKeySPKI), document_key_mode: 'DEVICE_KEY' } },
+  holderJWK: holder.publicKey.export({ format: 'jwk' }), certificate,
+  privateKey: issuer.privateKey, signed: h - 10, validFrom: h - 2, validUntil: h + 500 });
+const sameKeyPrepared = prepareLegacyDocumentSignature(document,
+  { credential: sameKeyCredential, publicKey: holder.publicKey });
+const sameKeySignature = sameKeyPrepared.finish(sign('sha256', sameKeyPrepared.tbs,
+  { key: holder.privateKey, dsaEncoding: 'ieee-p1363' }));
 const sessionTranscript = encode([null, null, Buffer.alloc(32, 7)]);
 const holderPrepared = prepareLegacyHolderAuthentication(sessionTranscript,
   { holderPublicKey: holder.publicKey });
@@ -114,6 +124,10 @@ const cases = [
   { id: 'before-deadline', knowledgeTime: h + 1, deadline: h + 3, cover: 'none', expected: 'VALID' },
   { id: 'crossed-no-cover', knowledgeTime: h + 3, deadline: h + 2, cover: 'none', expected: 'INDETERMINATE' },
   { id: 'crossed-covered', knowledgeTime: h + 3, deadline: h + 2, cover: 'before', expected: 'VALID' },
+  { id: 'crossed-existing-full-cover', knowledgeTime: h + 3, deadline: h + 2,
+    cover: 'none', derivedRoles: ['ISSUER_AUTH', 'STATUS_JWS', 'DOCUMENT_SIGNATURE'], expected: 'VALID' },
+  { id: 'crossed-existing-partial-cover', knowledgeTime: h + 3, deadline: h + 2,
+    cover: 'before', derivedRoles: ['ISSUER_AUTH', 'STATUS_JWS'], expected: 'VALID' },
   { id: 'crossed-at-deadline', knowledgeTime: h + 3, deadline: h + 2, cover: 'equal', expected: 'INDETERMINATE' },
   { id: 'crossed-malformed', knowledgeTime: h + 3, deadline: h + 2, cover: 'malformed', expected: 'INVALID' },
   { id: 'historical-at-deadline-covered', knowledgeTime: h + 1, deadline: h, cover: 'before', expected: 'VALID' },
@@ -123,6 +137,9 @@ const cases = [
   { id: 'only-status-uncovered', knowledgeTime: h + 3, deadline: h + 2, cover: 'status-missing', expected: 'INDETERMINATE' },
   { id: 'bad-issuer-before-cover', knowledgeTime: h + 3, deadline: h + 2, cover: 'none', credential: badIssuer, expected: 'INVALID', reason: 'COSE_SIGNATURE' },
   { id: 'bad-document-before-cover', knowledgeTime: h + 3, deadline: h + 2, cover: 'none', signature: badDocument, expected: 'INVALID', reason: 'MDOC_DOCUMENT_SIGNATURE' },
+  { id: 'same-holder-document-key', knowledgeTime: h + 3, deadline: h + 2,
+    cover: 'none', credential: hex(sameKeyCredential), signature: hex(sameKeySignature),
+    documentKeyMode: 'DEVICE_KEY', expected: 'INVALID', reason: 'MDOC_KEY_ROLE_COLLISION' },
   { id: 'document-unselected-protected-header', knowledgeTime: h + 3, deadline: h + 2, cover: 'none', signature: hex(alternateDocumentSignature), expected: 'INVALID', reason: 'MDOC_DOCUMENT_PROTECTED_HEADERS' },
   { id: 'bad-status-before-cover', knowledgeTime: h + 3, deadline: h + 2, cover: 'none', statusEvidence: badStatusSegments.join('.'), expected: 'INVALID', reason: 'MDOC_STATUS_INVALID' },
   { id: 'bad-status-other-signer', knowledgeTime: h + 3, deadline: h + 2, cover: 'none', statusEvidence: otherStatusSegments.join('.'), expected: 'INVALID', reason: 'MDOC_STATUS_INVALID' },
@@ -131,6 +148,10 @@ const cases = [
   { id: 'status-trailing-zlib-byte', knowledgeTime: h + 3, deadline: h + 2, cover: 'none', statusEvidence: changedStatus({ status_list: { bits: 1, lst: Buffer.concat([deflateSync(Buffer.alloc(16)), Buffer.from([0])]).toString('base64url') } }), expected: 'INVALID', reason: 'MDOC_STATUS_INVALID' },
   { id: 'bad-holder-before-cover', knowledgeTime: h + 3, deadline: h + 2, cover: 'none', deviceSigned: badHolder, expected: 'INVALID', reason: 'MDOC_HOLDER_SIGNATURE' },
   { id: 'unselected-v2', knowledgeTime: h + 3, deadline: h + 2, cover: 'none', allowLegacyClassical: false, expected: 'UNSUPPORTED', reason: 'MDOC_PROFILE_UNSUPPORTED' },
+  { id: 'historical-state-before-status-iat', stateTime: h - 1, knowledgeTime: h + 1,
+    deadline: h + 3, cover: 'none', expected: 'INDETERMINATE', reason: 'MDOC_STATUS_UNKNOWN' },
+  { id: 'historical-state-at-status-iat', stateTime: h, knowledgeTime: h + 1,
+    deadline: h + 3, cover: 'none', expected: 'VALID' },
   { id: 'deferred-status-stale', knowledgeTime: h + 300, deadline: h + 2, cover: 'none', expected: 'INDETERMINATE', reason: 'MDOC_STATUS_STALE' },
 ];
 const base = { document: hex(document), credential: hex(credential), signature: hex(documentSignature),
@@ -142,15 +163,16 @@ const catalogCases = cases.map(entry => {
   const { expected, reason, ...fields } = entry;
   const selectedReason = reason ?? (expected === 'INDETERMINATE' ?
     (entry.id === 'deferred-status-stale' ? 'MDOC_STATUS_STALE' :
-      'MDOC_CLASSICAL_DEADLINE_NO_POE') :
-    entry.id === 'crossed-malformed' ? 'MDOC_CLASSICAL_COVERAGE_DECISION' : undefined);
+      'CLASSICAL_DEADLINE_NO_POE') :
+    entry.id === 'crossed-malformed' ? 'CLASSICAL_COVERAGE_DECISION' : undefined);
   const final = { overall: expected,
     ...(selectedReason ? { reason: selectedReason } : {}) };
   const pending = { overall: 'INDETERMINATE', reason: 'MDOC_CLASSICAL_S2_PENDING' };
   const componentFailure = entry.id.startsWith('bad-') ||
     entry.id.startsWith('document-') ||
     entry.id.startsWith('status-') ||
-    ['unselected-v2', 'deferred-status-stale'].includes(entry.id);
+    ['unselected-v2', 'deferred-status-stale', 'same-holder-document-key',
+      'historical-state-before-status-iat'].includes(entry.id);
   return { ...fields,
     componentDocumentExpected: componentFailure && entry.id !== 'bad-holder-before-cover' ?
       final : pending,
