@@ -14,6 +14,8 @@ const root = new X509Certificate(bytes(vectors.base.trustAnchorCertificate));
 const intermediate = new X509Certificate(bytes(vectors.base.intermediateCertificate));
 const documentLeaf = new X509Certificate(bytes(vectors.base.certificate));
 const statusLeaf = new X509Certificate(bytes(vectors.base.statusCertificate));
+const authorityTimes = JSON.parse(readFileSync(
+  new URL('../vectors/pqc-status-authority-times.json', import.meta.url)));
 
 test('the selected intermediate directly certifies separate PQ document and status leaves', () => {
   assert(root.ca && root.verify(root.publicKey));
@@ -215,4 +217,144 @@ test('direct-root status reads role keys but not the shared-intermediate chain',
   }), { status: 'GOOD', overall: 'VALID', algorithm: 'ML-DSA-65' });
   assert.equal(documentReads, 1);
   assert.equal(holderReads, 1);
+});
+
+for (const entry of authorityTimes.cases) test('external PQ status authority times: ' + entry.id, () => {
+  const base = { ...authorityTimes.base,
+    ...(entry.mode === 'root-direct' ? authorityTimes.modes.rootDirect :
+      authorityTimes.modes.sharedIntermediate),
+    ...(entry.statusCertificate ? { statusCertificate: entry.statusCertificate } : {}) };
+  const trust = authorityTimes.trust;
+  const isShared = entry.mode === 'shared-intermediate';
+  const signer = new X509Certificate(bytes(base.statusCertificate));
+  const leaf = new X509Certificate(bytes(base.certificate));
+  const parent = new X509Certificate(bytes(isShared ?
+    base.intermediateCertificate : base.trustAnchorCertificate));
+  assert(leaf.verify(parent.publicKey) && signer.verify(parent.publicKey));
+  assert(verifyDocumentSignature(bytes(base.signature), bytes(base.document), {
+    credential: bytes(base.credential),
+    publicKey: createPublicKey({ key: bytes(base.documentPublicKey),
+      type: 'spki', format: 'der' }),
+  }));
+  const parts = entry.statusEvidence.split('.');
+  assert.equal(parts.length, 3);
+  const claims = JSON.parse(Buffer.from(parts[1], 'base64url'));
+  const signed = Buffer.from(parts[0] + '.' + parts[1]);
+  const signature = Buffer.from(parts[2], 'base64url');
+  assert.equal(signature.length, 3309);
+  assert.equal(verify(null, signed, signer.publicKey, signature),
+    !entry.id.endsWith('bad-signature'));
+  assert.equal(claims.iss === trust.statusIssuer,
+    !entry.id.endsWith('wrong-issuer'));
+  assert.equal(claims.sub, trust.statusURI);
+  assert(base.stateTime < base.knowledgeTime);
+  assert.equal(claims.iat <= base.stateTime,
+    !entry.id.endsWith('future-issue'));
+  assert(base.stateTime < claims.exp);
+  assert(base.knowledgeTime - claims.iat < claims.ttl);
+  assert.equal(claims.iat < trust.authorizationCutoff,
+    !entry.id.endsWith('after-cutoff') && !entry.id.endsWith('future-issue'));
+
+  function run(presented) {
+    const counts = { issuerAuthorization: 0, statusResolution: 0,
+      statusAuthorization: 0 };
+    let authorization, issuerFacts, statusRequest;
+    const policy = {
+      identity: trust.statusIssuer, documentIssuer: trust.issuer,
+      certificate: bytes(base.statusCertificate),
+      trustAnchorCertificate: bytes(base.trustAnchorCertificate),
+      ...(isShared ? {
+        sharedIntermediateCertificate: bytes(base.intermediateCertificate),
+      } : {}),
+      authorize(facts) {
+        counts.statusAuthorization++;
+        authorization = { receiver: this, facts };
+        return authorization.returned = facts.iat < trust.authorizationCutoff;
+      },
+    };
+    const request = {
+      evidence: entry.statusEvidence, reference: { uri: trust.statusURI, idx: 1 },
+      certificate: bytes(base.certificate), issuer: trust.issuer,
+      trustAnchorCertificate: bytes(base.trustAnchorCertificate),
+      stateTime: base.stateTime, knowledgeTime: base.knowledgeTime,
+      documentPublicKey: bytes(base.documentPublicKey),
+      holderPublicKey: bytes(base.holderPublicKey),
+      ...(isShared ? { certificateChain: [bytes(base.certificate),
+        bytes(base.intermediateCertificate)] } : {}),
+      statusAlgorithm: 'ML-DSA-65',
+    };
+    const selected = { selectedURI: trust.statusURI,
+      selectedAudience: trust.selectedAudience, externalStatusIssuer: policy };
+    if (presented === null) {
+      const actual = verifyPqStatusToken(request, selected);
+      assert.equal(actual.status, entry.status);
+      assert.equal(actual.overall, entry.expected.overall);
+    } else {
+      const options = {
+        certificate: bytes(base.certificate), issuerKey: leaf.publicKey,
+        trustAnchorCertificate: bytes(base.trustAnchorCertificate),
+        profileID: base.profileID, documentKeyMode: base.documentKeyMode,
+        stateTime: base.stateTime, knowledgeTime: base.knowledgeTime,
+        statusEvidence: entry.statusEvidence,
+        authorizeIssuer(facts) {
+          counts.issuerAuthorization++;
+          issuerFacts = facts;
+          return { overall: 'VALID' };
+        },
+        resolveStatus(facts) {
+          counts.statusResolution++;
+          statusRequest = facts;
+          return verifyPqStatusToken(facts, selected);
+        },
+      };
+      const common = [bytes(base.document), bytes(base.signature),
+        bytes(base.credential)];
+      const actual = presented ? evaluatePresentedSignedDocument(...common,
+        bytes(base.deviceSigned), bytes(base.sessionTranscript), options) :
+        evaluateSignedDocument(...common, options);
+      assert.deepEqual({ overall: actual.overall,
+        ...(actual.reason ? { reason: actual.reason } : {}) }, entry.expected);
+    }
+    assert.deepEqual(counts, {
+      issuerAuthorization: presented === null ? 0 : 1,
+      statusResolution: presented === null ? 0 : 1,
+      statusAuthorization: entry.authorizationCalls,
+    });
+    if (presented !== null) {
+      assert.equal(issuerFacts.issuer, trust.issuer);
+      assert.equal(issuerFacts.purpose, 'DOCUMENT_SIGN');
+      assert.equal(statusRequest.stateTime, base.stateTime);
+      assert.equal(statusRequest.knowledgeTime, base.knowledgeTime);
+    }
+    assert.equal(authorization === undefined, entry.authorizationCalls === 0);
+    if (authorization) {
+      assert.equal(authorization.receiver, policy);
+      const facts = authorization.facts;
+      assert.equal(facts.documentIssuer, trust.issuer);
+      assert.equal(facts.statusIssuer, trust.statusIssuer);
+      assert.equal(facts.statusURI, trust.statusURI);
+      assert.equal(facts.stateTime, base.stateTime);
+      assert.equal(facts.knowledgeTime, base.knowledgeTime);
+      for (const field of ['iat', 'exp', 'ttl'])
+        assert.equal(facts[field], claims[field]);
+      assert.equal(Object.hasOwn(facts, 'nbf'), Object.hasOwn(claims, 'nbf'));
+      if (Object.hasOwn(claims, 'nbf')) assert.equal(facts.nbf, claims.nbf);
+      assert.deepEqual(Buffer.from(facts.documentCertificate), bytes(base.certificate));
+      assert.deepEqual(Buffer.from(facts.statusCertificate), bytes(base.statusCertificate));
+      assert.deepEqual(Buffer.from(facts.trustAnchorCertificate),
+        bytes(base.trustAnchorCertificate));
+      assert.equal(Object.hasOwn(facts, 'intermediateCertificate'), isShared);
+      if (isShared) {
+        assert.deepEqual(Buffer.from(facts.intermediateCertificate),
+          bytes(base.intermediateCertificate));
+        assert.deepEqual(facts.documentCertificateChain.map(value => Buffer.from(value)),
+          [bytes(base.certificate), bytes(base.intermediateCertificate)]);
+        assert.deepEqual(facts.statusCertificateChain.map(value => Buffer.from(value)),
+          [bytes(base.statusCertificate), bytes(base.intermediateCertificate)]);
+      }
+      assert.equal(authorization.returned,
+        !entry.id.endsWith('after-cutoff'));
+    }
+  }
+  for (const presented of [null, false, true]) run(presented);
 });

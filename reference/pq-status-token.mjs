@@ -225,6 +225,17 @@ export function verifyPqStatusToken(request, { selectedURI, selectedAudience,
       safeTime(claims.iat) && safeTime(claims.exp) && claims.exp > claims.iat &&
       claims.exp - claims.iat <= 300 && claims.iat <= knowledgeTime &&
       safeTime(claims.ttl) && claims.ttl > 0 && claims.ttl <= 300);
+    if (Object.hasOwn(claims, 'aud')) {
+      const audience = claims.aud;
+      insist(typeof selectedAudience === 'string' && selectedAudience.length > 0 &&
+        (typeof audience === 'string' ? audience === selectedAudience :
+          Array.isArray(audience) && audience.length > 0 &&
+          audience.every(value => typeof value === 'string') &&
+          audience.includes(selectedAudience)));
+    }
+    if (Object.hasOwn(claims, 'nbf'))
+      insist(safeTime(claims.nbf) && claims.nbf < claims.exp &&
+        claims.nbf <= knowledgeTime);
     if (!external) insist(activeAt(statusLeaf.certificate, claims.iat));
     if (external) {
       insist(activeAt(external.root.certificate, claims.iat) &&
@@ -235,7 +246,9 @@ export function verifyPqStatusToken(request, { selectedURI, selectedAudience,
         activeAt(external.statusLeaf.certificate, knowledgeTime));
       insist(external.authorize.call(external.receiver, {
         documentIssuer: external.documentIssuer, statusIssuer: external.statusIssuer,
-        statusURI: external.statusURI,
+        statusURI: external.statusURI, stateTime, knowledgeTime,
+        iat: claims.iat, exp: claims.exp, ttl: claims.ttl,
+        ...(Object.hasOwn(claims, 'nbf') ? { nbf: claims.nbf } : {}),
         documentCertificate: nativeUint8Copy(intrinsicUint8View(external.documentLeaf.bytes)),
         statusCertificate: nativeUint8Copy(intrinsicUint8View(external.statusLeaf.bytes)),
         trustAnchorCertificate: nativeUint8Copy(intrinsicUint8View(external.root.bytes)),
@@ -248,17 +261,6 @@ export function verifyPqStatusToken(request, { selectedURI, selectedAudience,
         } : {}),
       }) === true);
     }
-    if (Object.hasOwn(claims, 'aud')) {
-      const audience = claims.aud;
-      insist(typeof selectedAudience === 'string' && selectedAudience.length > 0 &&
-        (typeof audience === 'string' ? audience === selectedAudience :
-          Array.isArray(audience) && audience.length > 0 &&
-          audience.every(value => typeof value === 'string') &&
-          audience.includes(selectedAudience)));
-    }
-    if (Object.hasOwn(claims, 'nbf'))
-      insist(safeTime(claims.nbf) && claims.nbf < claims.exp &&
-        claims.nbf <= knowledgeTime);
     insist(object(claims.status_list) && claims.status_list.bits === 1);
     const compressed = base64url(claims.status_list.lst);
     const inflated = inflateSync(compressed,

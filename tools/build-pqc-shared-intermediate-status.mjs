@@ -280,5 +280,69 @@ const vectors = {
 };
 writeFileSync(new URL('../vectors/pqc-shared-intermediate-status.json', import.meta.url),
   JSON.stringify(vectors, null, 2) + '\n');
+const audience = 'https://relying-party.example/mdoc';
+const before = token(statusSigner.privateKey, { iat: at - 20, exp: at + 280 });
+const after = token(statusSigner.privateKey, { iat: at - 10, exp: at + 290 });
+const withNbf = token(statusSigner.privateKey,
+  { iat: at - 20, exp: at + 280, nbf: at - 5, aud: audience });
+const wrongAudience = token(statusSigner.privateKey,
+  { iat: at - 20, exp: at + 280, aud: 'https://other.example/mdoc' });
+const futureNbf = token(statusSigner.privateKey,
+  { iat: at - 20, exp: at + 280, nbf: at + 3 });
+const wrongIssuer = token(statusSigner.privateKey,
+  { iat: at - 20, exp: at + 280, iss: 'https://other.example/status-issuer' });
+const futureIssue = token(statusSigner.privateKey,
+  { iat: at + 3, exp: at + 303 });
+const lateSharedStatusDER = certificate({ subjectKey: statusSigner.publicKey,
+  signerKey: intermediate.privateKey, subject: 'Status Issuer Late',
+  issuer: intermediateName, serial: 8026, ca: false, eku: STATUS_EKU,
+  from: at - 5 });
+const lateDirectStatusDER = certificate({ subjectKey: statusSigner.publicKey,
+  signerKey: root.privateKey, subject: 'Status Issuer Direct Late',
+  issuer: rootName, serial: 8027, ca: false, eku: STATUS_EKU,
+  from: at - 5 });
+const parts = before.split('.');
+const damaged = Buffer.from(parts[2], 'base64url');
+damaged[0] ^= 1;
+const badSignature = parts[0] + '.' + parts[1] + '.' + damaged.toString('base64url');
+const authorityTimes = {
+  schemaVersion: 1,
+  profile: 'mdoc-signing-draft-03-external-pq-status-authority-times',
+  sourceMaturity: 'Experimental profile; RFC 7519 is published and Token Status List draft-21 is public working text',
+  trust: { ...vectors.trust, selectedAudience: audience, authorizationCutoff: at - 15 },
+  base: { ...vectors.base, knowledgeTime: at + 2,
+    holderPublicKey: hex(holder.publicKey.export({ type: 'spki', format: 'der' })) },
+  modes: {
+    sharedIntermediate: { statusCertificate: hex(statusDER) },
+    rootDirect: { certificate: hex(directIssuerDER),
+      statusCertificate: hex(directStatusDER), credential: hex(directCredential),
+      signature: hex(directDocumentSignature) },
+  },
+  cases: ['shared-intermediate', 'root-direct'].flatMap(mode => [
+    { id: mode + '-authority-before-cutoff', mode, statusEvidence: before,
+      expected: { overall: 'VALID' }, status: 'GOOD', authorizationCalls: 1 },
+    { id: mode + '-authority-after-cutoff', mode, statusEvidence: after,
+      expected: invalidStatus, status: 'INVALID', authorizationCalls: 1 },
+    { id: mode + '-authority-nbf-and-audience', mode, statusEvidence: withNbf,
+      expected: { overall: 'VALID' }, status: 'GOOD', authorizationCalls: 1 },
+    { id: mode + '-authority-wrong-audience', mode, statusEvidence: wrongAudience,
+      expected: invalidStatus, status: 'INVALID', authorizationCalls: 0 },
+    { id: mode + '-authority-future-nbf', mode, statusEvidence: futureNbf,
+      expected: invalidStatus, status: 'INVALID', authorizationCalls: 0 },
+    { id: mode + '-authority-wrong-issuer', mode, statusEvidence: wrongIssuer,
+      expected: invalidStatus, status: 'INVALID', authorizationCalls: 0 },
+    { id: mode + '-authority-future-issue', mode, statusEvidence: futureIssue,
+      expected: invalidStatus, status: 'INVALID', authorizationCalls: 0 },
+    { id: mode + '-authority-status-leaf-before-valid', mode, statusEvidence: before,
+      statusCertificate: hex(mode === 'root-direct' ? lateDirectStatusDER :
+        lateSharedStatusDER),
+      expected: invalidStatus, status: 'INVALID', authorizationCalls: 0 },
+    { id: mode + '-authority-bad-signature', mode, statusEvidence: badSignature,
+      expected: invalidStatus, status: 'INVALID', authorizationCalls: 0 },
+  ]),
+};
+writeFileSync(new URL('../vectors/pqc-status-authority-times.json', import.meta.url),
+  JSON.stringify(authorityTimes, null, 2) + '\n');
 console.log(JSON.stringify({ cases: vectors.cases.map(value => value.id),
+  authorityTimeCases: authorityTimes.cases.map(value => value.id),
   root: rootCert.fingerprint256, intermediate: intermediateCert.fingerprint256 }));

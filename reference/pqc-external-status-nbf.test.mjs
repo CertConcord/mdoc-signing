@@ -100,7 +100,8 @@ for (const item of vectors.cases) test('external status NBF: ' + item.id, () => 
     ...(tokenResult.status === 'GOOD' ? {} : {
       reason: 'MDOC_STATUS_' + tokenResult.status,
     }) }), item.expected);
-  assert.equal(directCounts.statusAuthorization, 1);
+  const expectedAuthorization = item.id === 'external-nbf-before-knowledge' ? 0 : 1;
+  assert.equal(directCounts.statusAuthorization, expectedAuthorization);
 
   for (const presented of [false, true]) {
     const counts = { issuerAuthorization: 0, statusResolution: 0,
@@ -138,6 +139,6 @@ for (const item of vectors.cases) test('external status NBF: ' + item.id, () => 
       evaluateSignedDocument(...common, options);
     assert.deepEqual(expectedResult(actual), item.expected);
     assert.deepEqual(counts, { issuerAuthorization: 1, statusResolution: 1,
-      statusAuthorization: 1 });
+      statusAuthorization: expectedAuthorization });
   }
 });
