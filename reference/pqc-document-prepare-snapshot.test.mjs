@@ -7,7 +7,8 @@ import { CREDENTIAL_HEADER, prepareDocumentSignature,
 import { decode } from './cbor.mjs';
 
 const vectors = JSON.parse(readFileSync(new URL('../vectors/pqc-document-prepare-snapshot.json', import.meta.url)));
-const original = readFileSync(new URL('../vectors/pqc-document-headers.json', import.meta.url));
+assert.match(vectors.source.vector, /^vectors\/[a-z0-9-]+\.json$/);
+const original = readFileSync(new URL('../' + vectors.source.vector, import.meta.url));
 const fixture = JSON.parse(original);
 const source = fixture.cases.find(value => value.id === vectors.source.caseID);
 const bytes = hex => Buffer.from(hex, 'hex');
@@ -53,19 +54,31 @@ for (const row of vectors.cases) test('document preparation snapshot: ' + row.id
   const document = Buffer.from(originalDocument);
   const credential = Buffer.from(originalCredential);
   let iterations = 0;
-  const mutate = () => {
-    iterations++;
-    if (row.mutateDuringHeaderIteration.includes('document')) document[0] ^= 1;
-    if (row.mutateDuringHeaderIteration.includes('credential')) credential[0] ^= 1;
+  let getterReads = 0;
+  const mutate = fields => {
+    if (fields.includes('document')) document[0] ^= 1;
+    if (fields.includes('credential')) credential[0] ^= 1;
   };
-  const selectedHeaders = new MutatingHeaders(headers, mutate);
+  const selectedHeaders = new MutatingHeaders(headers, () => {
+    iterations++;
+    mutate(row.mutateDuringHeaderIteration ?? []);
+  });
+  const selectedOptions = { credential, publicKey,
+    get requiredProtectedHeaders() {
+      getterReads++;
+      mutate(row.mutateDuringHeaderGetter ?? []);
+      return selectedHeaders;
+    } };
   const prepared = prepareDocumentSignature(document,
-    { credential, publicKey, requiredProtectedHeaders: selectedHeaders });
+    selectedOptions);
+  assert.equal(getterReads, 1);
   assert.equal(iterations, 1);
+  const mutated = [...(row.mutateDuringHeaderGetter ?? []),
+    ...(row.mutateDuringHeaderIteration ?? [])];
   assert.equal(document.equals(originalDocument),
-    !row.mutateDuringHeaderIteration.includes('document'));
+    !mutated.includes('document'));
   assert.equal(credential.equals(originalCredential),
-    !row.mutateDuringHeaderIteration.includes('credential'));
+    !mutated.includes('credential'));
   const tbs = decode(prepared.tbs);
   assert.deepEqual(tbs[3], originalDocument);
   assert.deepEqual(decode(tbs[1]).get(CREDENTIAL_HEADER),

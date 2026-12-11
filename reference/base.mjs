@@ -402,7 +402,9 @@ export function verifySigningCredential(credential, options) {
   return verifySigningCredentialInternal(credential, options).result;
 }
 
-function signatureParameters(document, { credential, publicKey, requiredProtectedHeaders = new Map() }, signing = false) {
+function signatureParameters(document, options, signing = false) {
+  const { credential, publicKey } = options;
+  const verificationHeaders = signing ? undefined : options.requiredProtectedHeaders;
   requireThat(isNativeBuffer(document) && isNativeBuffer(credential), 'MDOC_DOCUMENT_BYTES');
   // Signing produces ML-DSA only; ES256 remains a verification-only suite.
   const algorithm = (signing ? { 'ml-dsa-65': -49, 'ml-dsa-87': -50 } :
@@ -411,6 +413,8 @@ function signatureParameters(document, { credential, publicKey, requiredProtecte
   // Signing retains both inputs before application headers can execute caller code.
   const signedDocument = signing ? nativeUint8Copy(document) : undefined;
   const signedCredential = signing ? nativeUint8Copy(credential) : undefined;
+  const receivedHeaders = signing ? options.requiredProtectedHeaders : verificationHeaders;
+  const requiredProtectedHeaders = receivedHeaders === undefined ? new Map() : receivedHeaders;
   requireThat(types.isMap(requiredProtectedHeaders), 'MDOC_REQUIRED_HEADERS');
   // Capture each pair before advancing an iterator that may reuse its entry array.
   const selectedEntries = [];

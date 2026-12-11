@@ -24,6 +24,12 @@
       "id": "pqc-document-prepare-both-mutated",
       "mutateDuringHeaderIteration": ["document", "credential"],
       "expected": { "overall": "VALID" }
+    },
+    {
+      "id": "pqc-document-prepare-header-getter-mutated",
+      "mutateDuringHeaderGetter": ["document", "credential"],
+      "mutateDuringHeaderIteration": [],
+      "expected": { "overall": "VALID" }
     }
   ]
 }
