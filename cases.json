@@ -837,13 +837,13 @@
       "id": "pqc-holder-document-a",
       "overall": "VALID",
       "vector": "vectors/pqc-holder-document-relation.json",
-      "scope": "The first independently signed PQ document and one session-bound DeviceSigned proof pass both complete entries."
+      "scope": "The first document and its original detached PQ signature pass both the complete document and presentation entries; only the presentation entry receives and verifies the session-bound DeviceSigned proof."
     },
     {
       "id": "pqc-holder-document-b-shared-session",
       "overall": "VALID",
       "vector": "vectors/pqc-holder-document-relation.json",
-      "scope": "A different document has its own valid detached signature and passes with the same selected credential, status token, session transcript and DeviceSigned proof; the proof does not assert per-document consent."
+      "scope": "A different document and its own original detached signature pass both complete entries with the same selected credential and status token. The presentation entry also verifies the shared session transcript and DeviceSigned proof, which does not assert per-document consent."
     },
     {
       "id": "pqc-holder-document-signature-swapped",
