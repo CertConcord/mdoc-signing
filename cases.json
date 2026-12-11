@@ -638,6 +638,9 @@
       "scope": "Cryptographic facts only; no temporal admission or authority verdict."
     },
     { "id": "holder-device-signature", "overall": "VALID", "vector": "vectors/holder-auth.json", "scope": "Session holder proof only; no issuer admission or document-signing verdict." },
+    { "id": "holder-prepare-original-readonly-options", "overall": "VALID", "vector": "vectors/holder-prepare-snapshot.json", "scope": "The saved ML-DSA-65 signature verifies over the prepared TBS and reproduces the original DeviceSigned bytes." },
+    { "id": "holder-prepare-malformed-before-option-getter", "overall": "INVALID", "reason": "CBOR_TRAILING", "vector": "vectors/holder-prepare-snapshot.json", "scope": "A malformed entry transcript is rejected before a caller-defined holder-key getter can replace it." },
+    { "id": "holder-prepare-original-before-option-getter-mutation", "overall": "VALID", "vector": "vectors/holder-prepare-snapshot.json", "scope": "A holder-key getter changes the caller's valid transcript after admission; the TBS and finished proof retain the original selected bytes." },
     { "id": "holder-device-signature-with-legacy-enabled", "overall": "VALID", "vector": "vectors/holder-auth.json", "scope": "v3 keeps ML-DSA when historical v2 support is enabled." },
     { "id": "changed-session-transcript", "overall": "INVALID", "reason": "MDOC_HOLDER_SIGNATURE", "vector": "vectors/holder-auth.json" },
     { "id": "wrong-holder-key", "overall": "INVALID", "reason": "MDOC_HOLDER_SIGNATURE", "vector": "vectors/holder-auth.json" },

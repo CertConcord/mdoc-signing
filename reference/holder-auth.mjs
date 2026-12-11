@@ -21,9 +21,14 @@ function transcript(bytes) {
   return value;
 }
 
+function deviceAuthenticationFromTranscript(selectedTranscript, docType, nameSpaces) {
+  requireThat(typeof docType === 'string' && docType.length > 0, 'MDOC_HOLDER_DOCTYPE');
+  return encode(embedded(['DeviceAuthentication', selectedTranscript, docType, nameSpaces]));
+}
+
 function deviceAuthentication(sessionTranscript, docType, nameSpaces) {
   requireThat(typeof docType === 'string' && docType.length > 0, 'MDOC_HOLDER_DOCTYPE');
-  return encode(embedded(['DeviceAuthentication', transcript(sessionTranscript), docType, nameSpaces]));
+  return deviceAuthenticationFromTranscript(transcript(sessionTranscript), docType, nameSpaces);
 }
 
 function signatureInput(sessionTranscript, docType, nameSpaces, receivedProtected) {
@@ -34,14 +39,17 @@ function signatureInput(sessionTranscript, docType, nameSpaces, receivedProtecte
 // This selected proof carries no device namespace claims. The caller supplies the
 // exact session transcript and is responsible for its challenge and freshness.
 // Preparation produces v3 ML-DSA-65 proofs only; v2 ES256 proofs are verification-only.
-export function prepareHolderAuthentication(sessionTranscript, { holderPublicKey, docType = SIGNING_DOCTYPE,
-  profileID = BASE_PROFILE } = {}) {
+export function prepareHolderAuthentication(sessionTranscript, options = {}) {
+  // Select and validate the session bytes before caller-defined option getters run.
+  const selectedTranscript = transcript(sessionTranscript);
+  const { holderPublicKey, docType = SIGNING_DOCTYPE, profileID = BASE_PROFILE } = options;
   const algorithm = holderAlgorithm(holderPublicKey);
   requireThat(algorithm, 'MDOC_HOLDER_KEY');
   requireThat(profileID === BASE_PROFILE, 'MDOC_HOLDER_PROFILE_UNSUPPORTED', 'UNSUPPORTED');
   requireThat(algorithm === -49, 'MDOC_HOLDER_PQC_REQUIRED');
   const nameSpaces = emptyNameSpaces(), headers = protectedBytes(algorithm);
-  const tbs = signatureInput(sessionTranscript, docType, nameSpaces, headers);
+  const payload = deviceAuthenticationFromTranscript(selectedTranscript, docType, nameSpaces);
+  const tbs = encode(['Signature1', headers, Buffer.alloc(0), payload]);
   return { tbs: nativeUint8Copy(tbs), finish(signature) {
     requireThat(isNativeBuffer(signature), 'MDOC_HOLDER_SIGNATURE');
     const retainedSignature = nativeUint8Copy(signature);

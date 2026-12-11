@@ -14,6 +14,7 @@
     "vectors/ec2-invalid-point.json": "2eb4510534225160b01740f44df86b7b4c2a7f3946c1f7a8c04771cfa2e30363",
     "vectors/evaluator-errors.json": "ad51304a3775d64eab33ccd362cd3cc8ab49e51a759d0eb3e68a14c497386f03",
     "vectors/holder-auth.json": "d7e7040693da0be8e10beb114d5a23253ca5b4b6ab18f1386324ea3980539efb",
+    "vectors/holder-prepare-snapshot.json": "d1c66ad03f6358bbf71c1143edaed759fe4a6d44a495fb3583a0a84568454ca4",
     "vectors/legacy-classical-selection.json": "033d7dac853614859fa30d588b96c928c652de4d8897b81bcd32957a67acd3e5",
     "vectors/pqc-base.json": "faecaeb3bdebbf1dfd633a3c495a607ccae566c8bc2cb1d4881c5ec7d78e34b5",
     "vectors/pqc-identifiers.json": "db636a29fa50a77d3dae3be408bdbd921b9fb27620a389ff2539346dc1e7bf28",
