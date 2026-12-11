@@ -26,6 +26,7 @@
     "vectors/pqc-holder-document-relation.json": "54f55189074c30d56ba989c18a6badfdb81c61ef868603cfd05960e2f9cf53a3",
     "vectors/pqc-default-status-authority.json": "c101070204e850e5bd174919ae72915b69e08e452fd6d1d17de4eaffd92cce8f",
     "vectors/pqc-document-headers.json": "e20bfd6d992ff31f12a65976eb31ed654c857aa6777299309e373546a7ef9a41",
+    "vectors/pqc-document-prepare-snapshot.json": "20a56cc5fff3d72b0979dfb763314d3af4772860ca7379bb06bc0086c98bee48",
     "vectors/pqc-document-native-map.json": "949f13658aad1897b96312749ea6452283afe15b6668e5574ea7f790723710d6",
     "vectors/pqc-document-large-critical.json": "0f7f02febb7e69f7fdff985c174408ba124790c022225a49a792ce3de2255464",
     "vectors/pqc-document-map-order.json": "5601f5878124b28b16077ce83dfa7a83a6a53127550cc2e4e6eaa28138c8f538",
