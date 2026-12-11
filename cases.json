@@ -834,6 +834,32 @@
       "scope": "An independently signed MSO with a byte-string kid beside the same holder public key is outside the selected experimental device-key field set; the detached document and holder signatures remain mathematically valid."
     },
     {
+      "id": "pqc-holder-document-a",
+      "overall": "VALID",
+      "vector": "vectors/pqc-holder-document-relation.json",
+      "scope": "The first document and its original detached PQ signature pass both the complete document and presentation entries; only the presentation entry receives and verifies the session-bound DeviceSigned proof."
+    },
+    {
+      "id": "pqc-holder-document-b-shared-session",
+      "overall": "VALID",
+      "vector": "vectors/pqc-holder-document-relation.json",
+      "scope": "A different document and its own original detached signature pass both complete entries with the same selected credential and status token. The presentation entry also verifies the shared session transcript and DeviceSigned proof, which does not assert per-document consent."
+    },
+    {
+      "id": "pqc-holder-document-signature-swapped",
+      "overall": "INVALID",
+      "reason": "MDOC_DOCUMENT_SIGNATURE",
+      "vector": "vectors/pqc-holder-document-relation.json",
+      "scope": "The second document paired with the first document's original detached signature fails document mathematics in both complete entries despite a valid session holder proof."
+    },
+    {
+      "id": "pqc-holder-document-key-collision",
+      "overall": "INVALID",
+      "reason": "DOCUMENT_INDEPENDENT_PQ_KEY",
+      "vector": "vectors/pqc-holder-document-relation.json",
+      "scope": "A second original issuerAuth certifies the holder's ML-DSA-65 key as the document key; valid issuer, status, detached document and holder signatures do not satisfy the independent document-key role in either complete entry."
+    },
+    {
       "id": "pqc-reject-holder-proof-ml-dsa-87",
       "overall": "INVALID",
       "reason": "MDOC_HOLDER_PQC_REQUIRED",
