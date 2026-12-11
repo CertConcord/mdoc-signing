@@ -138,11 +138,11 @@ export function verifyPqStatusToken(request, options = {}) {
     insist(safeTime(stateTime) && safeTime(knowledgeTime) && stateTime <= knowledgeTime &&
       statusAlgorithm === 'ML-DSA-65');
     if (evidence === undefined || evidence === null) return decision('MISSING');
-    const { selectedAudience, externalStatusIssuer } = options;
-    const { certificate, trustAnchorCertificate: selectedTrustAnchorCertificate } = request;
+    const { externalStatusIssuer } = options;
+    const { certificate } = request;
     const documentLeaf = selectedCertificate(certificate);
     const selectedRoot = externalStatusIssuer !== undefined ?
-      selectedCertificate(selectedTrustAnchorCertificate) : undefined;
+      selectedCertificate(request.trustAnchorCertificate) : undefined;
     let statusLeaf = documentLeaf;
     let selectedIssuer = selectedURI;
     let external;
@@ -229,6 +229,7 @@ export function verifyPqStatusToken(request, options = {}) {
       safeTime(claims.ttl) && claims.ttl > 0 && claims.ttl <= 300);
     if (Object.hasOwn(claims, 'aud')) {
       const audience = claims.aud;
+      const selectedAudience = options.selectedAudience;
       insist(typeof selectedAudience === 'string' && selectedAudience.length > 0 &&
         (typeof audience === 'string' ? audience === selectedAudience :
           Array.isArray(audience) && audience.length > 0 &&
