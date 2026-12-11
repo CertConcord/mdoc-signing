@@ -10,6 +10,7 @@ import { isDeepStrictEqual } from 'node:util';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const registry = new Map([
   ['build-pqc-ca-key-role.mjs', ['pqc-ca-key-role.json']],
+  ['build-pqc-device-key-kid.mjs', ['pqc-device-key-kid.json']],
   ['build-pqc-document-headers.mjs', ['pqc-document-headers.json']],
   ['build-pqc-document-map-order.mjs', ['pqc-document-map-order.json']],
   ['build-pqc-external-status-nbf.mjs', ['pqc-external-status-nbf.json']],
@@ -48,6 +49,7 @@ assert.equal(new Set(outputs).size, outputs.length, 'unique PQ vector outputs');
 const catalog = JSON.parse(readFileSync(join(root, 'cases.json'), 'utf8')).cases;
 const replay = new Map([
   ['build-pqc-ca-key-role.mjs', 'pqc-ca-key-role.test.mjs'],
+  ['build-pqc-device-key-kid.mjs', 'pqc-device-key-kid.test.mjs'],
   ['build-pqc-document-headers.mjs', 'pqc-document-headers.test.mjs'],
   ['build-pqc-document-map-order.mjs', 'pqc-document-map-order.test.mjs'],
   ['build-pqc-external-status-nbf.mjs', 'pqc-external-status-nbf.test.mjs'],

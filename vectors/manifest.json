@@ -18,6 +18,7 @@
     "vectors/pqc-base.json": "faecaeb3bdebbf1dfd633a3c495a607ccae566c8bc2cb1d4881c5ec7d78e34b5",
     "vectors/pqc-identifiers.json": "db636a29fa50a77d3dae3be408bdbd921b9fb27620a389ff2539346dc1e7bf28",
     "vectors/pqc-ca-key-role.json": "e2d57d90e90eeacd773428b07b47c7bc645f7fa1ddcbd9315408b36e884478e6",
+    "vectors/pqc-device-key-kid.json": "4542d25e23146eb3ad9237621399aab5c0cb2a69b323b329c41ee99a79ccf554",
     "vectors/pqc-issuer-authority-times.json": "cdea3f5f885436bafaf2bac913e8eb5d7d7a826e520ce8c3dbfcb7398babe959",
     "vectors/pqc-root-issuer-key-role.json": "8358009c4f677c26d9c2eba59bcecbf073c2b84a9e6157cb2b0716f0281d73cf",
     "vectors/pqc-intermediate-issuer-key-role.json": "c2004fa353e48dbfbf7e7dccc0c4c25ae84ee1698ff2b315e3348bf9fd5abff8",
