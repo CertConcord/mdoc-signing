@@ -61,19 +61,19 @@ export function prepareHolderAuthentication(sessionTranscript, options = {}) {
 
 // Holder control at one session transcript is separate from issuer authorization,
 // credential status and the document-signing key's detached COSE signature.
-export function verifyHolderAuthentication(deviceSigned, credential, {
-  issuerKey, certificate, at, sessionTranscript, docType = SIGNING_DOCTYPE,
-  profileID = BASE_PROFILE, allowLegacyClassical = false, classicalDeadlines, classicalCoverage,
-  historicalS2,
-} = {}) {
-  const { classicalDeadlines: deadlines, classicalCoverage: coverage } =
-    selectClassicalOptions({ classicalDeadlines, classicalCoverage });
+export function verifyHolderAuthentication(deviceSigned, credential, options = {}) {
   requireThat(isNativeBuffer(deviceSigned) && isNativeBuffer(credential), 'MDOC_HOLDER_BYTES');
-  requireThat(isNativeBuffer(sessionTranscript), 'MDOC_SESSION_TRANSCRIPT');
-  // Pin all caller-owned proof inputs before issuer-key consistency methods run.
+  // Select positional proof bytes before caller-defined option getters run.
   const retainedDeviceSigned = nativeUint8Copy(boundedCborView(deviceSigned));
   const retainedCredential = nativeUint8Copy(boundedCborView(credential));
+  const sessionTranscript = options.sessionTranscript;
+  requireThat(isNativeBuffer(sessionTranscript), 'MDOC_SESSION_TRANSCRIPT');
   const retainedTranscript = nativeUint8Copy(boundedCborView(sessionTranscript));
+  const { issuerKey, certificate, at, docType = SIGNING_DOCTYPE,
+    profileID = BASE_PROFILE, allowLegacyClassical = false, classicalDeadlines, classicalCoverage,
+    historicalS2 } = options;
+  const { classicalDeadlines: deadlines, classicalCoverage: coverage } =
+    selectClassicalOptions({ classicalDeadlines, classicalCoverage });
   requireThat(historicalS2 === undefined || historicalS2 === 'DEFERRED_V2',
     'MDOC_HISTORICAL_S2_MODE', 'UNSUPPORTED');
   requireThat(historicalS2 !== 'DEFERRED_V2' || profileID !== BASE_PROFILE,
