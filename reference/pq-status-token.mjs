@@ -128,17 +128,18 @@ export function verifyPqStatusToken(request, { selectedURI, selectedAudience,
     const { evidence, reference, certificate,
       trustAnchorCertificate: selectedTrustAnchorCertificate,
       stateTime, knowledgeTime, statusAlgorithm } = request;
-    if (evidence === undefined || evidence === null) return decision('MISSING');
-    insist(typeof evidence === 'string' && evidence.length <= MAX_TOKEN_CHARS);
+    if (evidence !== undefined && evidence !== null)
+      insist(typeof evidence === 'string' && evidence.length <= MAX_TOKEN_CHARS);
     insist(object(reference));
     const referenceURI = reference.uri, index = reference.idx;
     insist(typeof referenceURI === 'string' && referenceURI === selectedURI &&
       Number.isSafeInteger(index) && index >= 0);
     const uri = new URL(selectedURI);
     insist(uri.protocol === 'https:' && !uri.username && !uri.password &&
-      !uri.hash && uri.href === selectedURI);
+      !uri.hash && !selectedURI.includes('#') && uri.href === selectedURI);
     insist(safeTime(stateTime) && safeTime(knowledgeTime) && stateTime <= knowledgeTime &&
       statusAlgorithm === 'ML-DSA-65');
+    if (evidence === undefined || evidence === null) return decision('MISSING');
     const documentLeaf = selectedCertificate(certificate);
     const selectedRoot = externalStatusIssuer !== undefined ?
       selectedCertificate(selectedTrustAnchorCertificate) : undefined;
@@ -154,7 +155,8 @@ export function verifyPqStatusToken(request, { selectedURI, selectedAudience,
         request.issuer === documentIssuer && typeof authorize === 'function');
       const issuerURI = new URL(identity);
       insist(issuerURI.protocol === 'https:' && !issuerURI.username &&
-        !issuerURI.password && !issuerURI.hash && issuerURI.href === identity);
+        !issuerURI.password && !issuerURI.hash && !identity.includes('#') &&
+        issuerURI.href === identity);
       const root = selectedCertificate(trustAnchorCertificate);
       insist(root.bytes.equals(selectedRoot.bytes));
       statusLeaf = selectedCertificate(statusCertificate);

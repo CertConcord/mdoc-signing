@@ -1364,6 +1364,8 @@
     {"id": "unselected-v2", "overall": "UNSUPPORTED", "reason": "MDOC_PROFILE_UNSUPPORTED", "vector": "vectors/historical-v2-deferred-s2.json", "phase": "COMPONENT"},
     {"id": "historical-state-before-status-iat", "overall": "INDETERMINATE", "reason": "MDOC_STATUS_UNKNOWN", "vector": "vectors/historical-v2-deferred-s2.json", "phase": "COMPONENT"},
     {"id": "historical-state-at-status-iat", "overall": "VALID", "vector": "vectors/historical-v2-deferred-s2.json", "phase": "COMPOSED_K"},
-    {"id": "deferred-status-stale", "overall": "INDETERMINATE", "reason": "MDOC_STATUS_STALE", "vector": "vectors/historical-v2-deferred-s2.json", "phase": "COMPONENT"}
+    {"id": "deferred-status-stale", "overall": "INDETERMINATE", "reason": "MDOC_STATUS_STALE", "vector": "vectors/historical-v2-deferred-s2.json", "phase": "COMPONENT"},
+    {"id": "pqc-status-uri-canonical-missing", "overall": "INDETERMINATE", "reason": "MDOC_STATUS_MISSING", "vector": "vectors/pqc-status-uri-forms.json"},
+    {"id": "pqc-status-uri-empty-fragment-rejected", "overall": "INVALID", "reason": "MDOC_STATUS_REFERENCE", "vector": "vectors/pqc-status-uri-forms.json"}
   ]
 }

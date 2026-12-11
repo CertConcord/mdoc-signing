@@ -341,9 +341,12 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
   fields(status, ['status_list']);
   const reference = status.get('status_list');
   fields(reference, ['uri', 'idx']);
+  const referenceURI = reference.get('uri');
   let uri;
-  try { uri = new URL(reference.get('uri')); } catch { requireThat(false, 'MDOC_STATUS_REFERENCE'); }
-  requireThat(uri.protocol === 'https:' && !uri.username && !uri.password && !uri.hash && uri.href === reference.get('uri') && integer(reference.get('idx')), 'MDOC_STATUS_REFERENCE');
+  try { uri = new URL(referenceURI); } catch { requireThat(false, 'MDOC_STATUS_REFERENCE'); }
+  requireThat(typeof referenceURI === 'string' && uri.protocol === 'https:' &&
+    !uri.username && !uri.password && !uri.hash && !referenceURI.includes('#') &&
+    uri.href === referenceURI && integer(reference.get('idx')), 'MDOC_STATUS_REFERENCE');
   const common = { issuer: claims.get('issuer'), docType, namespace, profileID, documentKeyMode, purpose: 'DOCUMENT_SIGN',
     statusAlgorithm: pqProfile ? 'ML-DSA-65' : 'ES256', stateTime, knowledgeTime };
   const authorization = externalDecision(authorizeIssuer, { ...common, certificate: ownedBytes(validated.certificateBytes),
