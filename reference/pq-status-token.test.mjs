@@ -60,7 +60,7 @@ test('selected status signer has a valid synthetic ML-DSA path', () => {
   assert(selectedLeaf.verify(selectedRoot.publicKey));
   assert.equal(selectedLeaf.issuer, selectedRoot.subject);
 });
-const selectedCases = [selectedTokens, load('pq-status-zlib'),
+const selectedCases = [selectedTokens, load('pq-status-zlib'), load('pq-status-nbf-exp'),
   load('pq-status-validity-priority')]
   .flatMap(corpus => corpus.cases.map(entry => ({ corpus, entry })));
 for (const { corpus, entry } of selectedCases)
@@ -113,6 +113,30 @@ for (const { corpus, entry } of selectedCases)
   ]) assert.deepEqual({ overall: complete.overall,
     ...(complete.reason ? { reason: complete.reason } : {}) },
   entry.completeExpected ?? entry.expected);
+});
+
+test('signed status processing-window vectors retain their exact claim boundaries', () => {
+  const corpus = load('pq-status-nbf-exp');
+  const at = corpus.stateTime, exp = at + 290;
+  const expected = new Map([
+    ['pq-status-nbf-equals-exp-before', [exp, exp - 1]],
+    ['pq-status-nbf-equals-exp-at-exp', [exp, exp]],
+    ['pq-status-nbf-greater-exp-at-exp', [exp + 1, exp]],
+    ['pq-status-nbf-greater-exp-at-nbf', [exp + 1, exp + 1]],
+    ['pq-status-nbf-greater-exp-after-nbf', [exp + 1, exp + 2]],
+    ['pq-status-nbf-valid-before-exp', [at + 1, at + 1]],
+    ['pq-status-nbf-valid-at-exp', [at + 1, exp]],
+    ['pq-status-no-nbf-at-exp', [undefined, exp]],
+  ]);
+  assert.deepEqual(corpus.cases.map(entry => entry.id), [...expected.keys()]);
+  for (const entry of corpus.cases) {
+    const claims = JSON.parse(Buffer.from(entry.evidence.split('.')[1], 'base64url'));
+    const [nbf, knowledgeTime] = expected.get(entry.id);
+    assert.equal(claims.iat, at - 10, entry.id);
+    assert.equal(claims.exp, exp, entry.id);
+    assert.equal(claims.nbf, nbf, entry.id);
+    assert.equal(entry.knowledgeTime, knowledgeTime, entry.id);
+  }
 });
 
 test('selected status index is captured once before token verification', () => {

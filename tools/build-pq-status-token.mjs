@@ -163,3 +163,37 @@ writeFileSync(new URL('../vectors/pq-status-zlib.json', import.meta.url),
       sessionTranscript: sessionTranscript.toString('hex'),
       profileID: BASE_PROFILE, documentKeyMode: 'INDEPENDENT_PQ', issuerURI },
     cases: zlibCases }, null, 2) + '\n');
+const expiration = at + 290;
+const nbfEqualsExp = token(header, payload.replace('"ttl":300',
+  '"ttl":300,"nbf":' + expiration));
+const nbfAfterExp = token(header, payload.replace('"ttl":300',
+  '"ttl":300,"nbf":' + (expiration + 1)));
+const stale = { overall: 'INDETERMINATE', reason: 'MDOC_STATUS_STALE' };
+const windowCases = [
+  { id: 'pq-status-nbf-equals-exp-before', evidence: nbfEqualsExp,
+    knowledgeTime: expiration - 1, expected: invalid, status: 'INVALID', nativeMath: true },
+  { id: 'pq-status-nbf-equals-exp-at-exp', evidence: nbfEqualsExp,
+    knowledgeTime: expiration, expected: invalid, status: 'INVALID', nativeMath: true },
+  { id: 'pq-status-nbf-greater-exp-at-exp', evidence: nbfAfterExp,
+    knowledgeTime: expiration, expected: invalid, status: 'INVALID', nativeMath: true },
+  { id: 'pq-status-nbf-greater-exp-at-nbf', evidence: nbfAfterExp,
+    knowledgeTime: expiration + 1, expected: invalid, status: 'INVALID', nativeMath: true },
+  { id: 'pq-status-nbf-greater-exp-after-nbf', evidence: nbfAfterExp,
+    knowledgeTime: expiration + 2, expected: invalid, status: 'INVALID', nativeMath: true },
+  { id: 'pq-status-nbf-valid-before-exp', evidence: notBeforeToken,
+    knowledgeTime: at + 1, expected: { overall: 'VALID' }, status: 'GOOD', nativeMath: true },
+  { id: 'pq-status-nbf-valid-at-exp', evidence: notBeforeToken,
+    knowledgeTime: expiration, expected: stale, status: 'STALE', nativeMath: true },
+  { id: 'pq-status-no-nbf-at-exp', evidence: selectedGoodToken,
+    knowledgeTime: expiration, expected: stale, status: 'STALE', nativeMath: true },
+];
+writeFileSync(new URL('../vectors/pq-status-nbf-exp.json', import.meta.url),
+  JSON.stringify({ schemaVersion: 1, profile: 'mdoc-signing-draft-03-selected-status-nbf-exp',
+    rootCertificate: rootCertificate.toString('hex'),
+    certificate: certificate.toString('hex'), selectedURI,
+    reference: { uri: selectedURI, idx: 1 }, stateTime: at, knowledgeTime: at,
+    base: { credential: credential.toString('hex'), document: document.toString('hex'),
+      signature: documentSignature.toString('hex'), deviceSigned: deviceSigned.toString('hex'),
+      sessionTranscript: sessionTranscript.toString('hex'),
+      profileID: BASE_PROFILE, documentKeyMode: 'INDEPENDENT_PQ', issuerURI },
+    cases: windowCases }, null, 2) + '\n');

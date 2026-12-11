@@ -27,7 +27,8 @@ const registry = new Map([
   ['build-pqc-status-binding.mjs', ['pqc-status-binding.json']],
   ['build-pqc-status-history.mjs', ['pqc-status-history.json']],
   ['build-pqc-vectors.mjs', ['pqc-base.json']],
-  ['build-pq-status-token.mjs', ['pq-status-token.json', 'pq-status-zlib.json']],
+  ['build-pq-status-token.mjs', ['pq-status-token.json', 'pq-status-zlib.json',
+    'pq-status-nbf-exp.json']],
   ['build-pq-status-leaf-iat.mjs', ['pq-status-leaf-iat.json']],
   ['build-pq-status-validity-priority.mjs', ['pq-status-validity-priority.json']],
   // Historical v2 corpora: classical signatures come from tools/legacy-classical.mjs.
