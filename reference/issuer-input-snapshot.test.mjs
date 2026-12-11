@@ -14,6 +14,11 @@ const signingBytes = readFileSync(new URL('../vectors/pqc-base.json', import.met
 const signing = JSON.parse(signingBytes);
 const bytes = hex => Buffer.from(hex, 'hex');
 const digest = value => createHash('sha256').update(value).digest('hex');
+const assertPrivateCredential = (actual, expected) => {
+  assert.deepEqual(actual, expected);
+  assert.equal(actual.byteOffset, 0);
+  assert.equal(actual.buffer.byteLength, actual.length);
+};
 const selectedCase = (source, id) => {
   const matches = source.cases.filter(row => row.id === id);
   assert.equal(matches.length, 1);
@@ -104,7 +109,7 @@ for (const [name, source, rejectedCaseID, invoke] of [
   });
   assert.equal(reads, 1);
   assert.deepEqual(structuredRetained.issuerAuthBytes, ordinary.issuerAuthBytes);
-  assert.deepEqual(structuredRetained.credential, structuredBytes);
+  assertPrivateCredential(structuredRetained.credential, structuredBytes);
 });
 
 test('plain Uint8Array issuer input follows the structured CBOR value path', () => {
@@ -169,7 +174,7 @@ test('standalone signing credential retains its selected bytes through policy an
     get issuerKey() { getterReads++; get(structured, 'issuerAuth')[3][0] ^= 1; return issuerKey; },
   });
   assert.equal(getterReads, 1);
-  assert.deepEqual(structuredResult.credential, structuredBytes);
+  assertPrivateCredential(structuredResult.credential, structuredBytes);
   assert.deepEqual(structuredResult.representationHash, selectedHash(structuredBytes));
   assert.deepEqual(calls.splice(0), ['issuer', 'status']);
 });

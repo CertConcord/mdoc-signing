@@ -125,7 +125,7 @@ function issuerAuth(value) {
 
 function selectedIssuerCredential(credential, boundedStructured = false) {
   if (isNativeBuffer(credential)) return nativeUint8Copy(boundedCborView(credential));
-  return boundedStructured ? encodeBounded(credential) : encode(credential);
+  return boundedStructured ? nativeUint8Copy(encodeBounded(credential)) : encode(credential);
 }
 
 function issuerSignedFacts(credential, { issuerKey, certificate, docType = SIGNING_DOCTYPE, allowPartial = false }, at, selectedBytes) {
