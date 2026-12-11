@@ -254,6 +254,8 @@ test('rejected historical selections do not read the v2 status-authority option'
   const rejected = [
     { input: pqVectors.base, trustAnchorCertificate: bytes(pqVectors.trust.rootCertificate),
       allowLegacyClassical: undefined, reason: 'MDOC_HISTORICAL_S2_MODE' },
+    { input: pqVectors.base, trustAnchorCertificate: bytes(pqVectors.trust.rootCertificate),
+      allowLegacyClassical: true, reason: 'MDOC_HISTORICAL_S2_MODE' },
     { input: base, trustAnchorCertificate: undefined,
       allowLegacyClassical: false, reason: 'MDOC_PROFILE_UNSUPPORTED' },
     { input: base, trustAnchorCertificate: undefined,
