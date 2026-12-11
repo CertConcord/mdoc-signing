@@ -21,6 +21,54 @@ function request(item, selectedURI) {
   statusAlgorithm: 'ML-DSA-65', selectedURI };
 }
 
+test('selected PQ request is validated before absent evidence is classified', () => {
+  const selectedURI = 'https://example.org/status';
+  const selected = { reference: { uri: selectedURI, idx: 0 },
+    stateTime: 10, knowledgeTime: 11, statusAlgorithm: 'ML-DSA-65' };
+  let authorizationCalls = 0;
+  const options = { selectedURI, externalStatusIssuer: {
+    authorize() { authorizationCalls++; return true; },
+  } };
+  for (const missing of [{ evidence: null }, { evidence: undefined }, {}]) {
+    assert.deepEqual(verifyPqStatusToken({ ...selected, ...missing }, options),
+      { status: 'MISSING', overall: 'INDETERMINATE' });
+    const reads = [];
+    const guardedRequest = { ...selected, ...missing };
+    const guardedOptions = { selectedURI };
+    for (const [target, name] of [[guardedRequest, 'certificate'],
+      [guardedRequest, 'trustAnchorCertificate'], [guardedOptions, 'selectedAudience'],
+      [guardedOptions, 'externalStatusIssuer']]) {
+      Object.defineProperty(target, name, { get() { reads.push(name); throw new Error(name); } });
+    }
+    assert.deepEqual(verifyPqStatusToken(guardedRequest, guardedOptions),
+      { status: 'MISSING', overall: 'INDETERMINATE' });
+    assert.deepEqual(reads, []);
+    const invalidRequest = { ...selected, ...missing,
+      reference: { uri: selectedURI, idx: -1 } };
+    for (const name of ['certificate', 'trustAnchorCertificate'])
+      Object.defineProperty(invalidRequest, name,
+        { get() { reads.push(name); throw new Error(name); } });
+    assert.deepEqual(verifyPqStatusToken(invalidRequest, guardedOptions),
+      { status: 'INVALID', overall: 'INVALID' });
+    assert.deepEqual(reads, []);
+  }
+  for (const changed of [
+    { reference: { uri: selectedURI, idx: -1 } },
+    { reference: { uri: 'https://example.org/other', idx: 0 } },
+    { reference: { uri: selectedURI, idx: Number.MAX_SAFE_INTEGER + 1 } },
+    { stateTime: 12 },
+    { knowledgeTime: -1 },
+    { statusAlgorithm: 'ES256' },
+  ]) assert.deepEqual(verifyPqStatusToken({ ...selected, ...changed, evidence: null }, options),
+    { status: 'INVALID', overall: 'INVALID' });
+  assert.deepEqual(verifyPqStatusToken({ ...selected, evidence: null },
+    { selectedURI: 'http://example.org/status' }), { status: 'INVALID', overall: 'INVALID' });
+  assert.deepEqual(verifyPqStatusToken({ ...selected,
+    reference: { uri: selectedURI + '#', idx: 0 }, evidence: null },
+  { selectedURI: selectedURI + '#' }), { status: 'INVALID', overall: 'INVALID' });
+  assert.equal(authorizationCalls, 0);
+});
+
 for (const [name, selected] of [
   ['pqc-base', [null, 'pqc-reject-classic-status-token', 'pqc-status-revoked',
     'pqc-status-stale', 'pqc-status-invalid-ttl', 'pqc-status-missing']],
