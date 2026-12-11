@@ -32,6 +32,25 @@ test('selected PQ request is validated before absent evidence is classified', ()
   for (const missing of [{ evidence: null }, { evidence: undefined }, {}]) {
     assert.deepEqual(verifyPqStatusToken({ ...selected, ...missing }, options),
       { status: 'MISSING', overall: 'INDETERMINATE' });
+    const reads = [];
+    const guardedRequest = { ...selected, ...missing };
+    const guardedOptions = { selectedURI };
+    for (const [target, name] of [[guardedRequest, 'certificate'],
+      [guardedRequest, 'trustAnchorCertificate'], [guardedOptions, 'selectedAudience'],
+      [guardedOptions, 'externalStatusIssuer']]) {
+      Object.defineProperty(target, name, { get() { reads.push(name); throw new Error(name); } });
+    }
+    assert.deepEqual(verifyPqStatusToken(guardedRequest, guardedOptions),
+      { status: 'MISSING', overall: 'INDETERMINATE' });
+    assert.deepEqual(reads, []);
+    const invalidRequest = { ...selected, ...missing,
+      reference: { uri: selectedURI, idx: -1 } };
+    for (const name of ['certificate', 'trustAnchorCertificate'])
+      Object.defineProperty(invalidRequest, name,
+        { get() { reads.push(name); throw new Error(name); } });
+    assert.deepEqual(verifyPqStatusToken(invalidRequest, guardedOptions),
+      { status: 'INVALID', overall: 'INVALID' });
+    assert.deepEqual(reads, []);
   }
   for (const changed of [
     { reference: { uri: selectedURI, idx: -1 } },

@@ -28,7 +28,7 @@
     "vectors/pqc-issuer-headers.json": "8f045a43efd8e99988d2ff6efae1f30c9175a8706ba513bf8f5ce1fcba9bd338",
     "vectors/pqc-status-binding.json": "cf4efaeb602d3ed5aec6456a319f423c1f354e2c068cc9e037a176340109ee9b",
     "vectors/pqc-status-history.json": "081376bbe8c9e969205150a1033d08df18606312439ec622c4ad8874e4beb478",
-    "vectors/pqc-status-uri-forms.json": "40ec7a78a3c8cdc4a36e6722689c9a539651b4f65a7e70542b989b460fd6ed5d",
+    "vectors/pqc-status-uri-forms.json": "0eb61519de68f648086f1a777d745c1292ce7550437ac6726ef0e63cb2cd90ba",
     "vectors/issuer-key-binding.json": "7f9ede17081c8533ff2f1d1dfc713ddbc2795b2e5a7fb9f7a756654c6c8e3179",
     "vectors/pqc-parameter-sets.json": "a2ad90554cdc4701bac47e467454833a971cf4e2732c7e0d1f271e7cfdaf0922",
     "vectors/pqc-intermediate-parameter-set.json": "81d988345a96ca91700f23b0937874bc104109d4d256b43a7290855212cf9863",

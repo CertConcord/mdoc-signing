@@ -122,12 +122,10 @@ export { base64url, uniqueJson };
 
 // This synchronous single-token verifier selects mathematics and historical
 // coverage. A separate status signer requires an explicit external policy.
-export function verifyPqStatusToken(request, { selectedURI, selectedAudience,
-  externalStatusIssuer } = {}) {
+export function verifyPqStatusToken(request, options = {}) {
   try {
-    const { evidence, reference, certificate,
-      trustAnchorCertificate: selectedTrustAnchorCertificate,
-      stateTime, knowledgeTime, statusAlgorithm } = request;
+    const selectedURI = options.selectedURI;
+    const { evidence, reference, stateTime, knowledgeTime, statusAlgorithm } = request;
     if (evidence !== undefined && evidence !== null)
       insist(typeof evidence === 'string' && evidence.length <= MAX_TOKEN_CHARS);
     insist(object(reference));
@@ -140,6 +138,8 @@ export function verifyPqStatusToken(request, { selectedURI, selectedAudience,
     insist(safeTime(stateTime) && safeTime(knowledgeTime) && stateTime <= knowledgeTime &&
       statusAlgorithm === 'ML-DSA-65');
     if (evidence === undefined || evidence === null) return decision('MISSING');
+    const { selectedAudience, externalStatusIssuer } = options;
+    const { certificate, trustAnchorCertificate: selectedTrustAnchorCertificate } = request;
     const documentLeaf = selectedCertificate(certificate);
     const selectedRoot = externalStatusIssuer !== undefined ?
       selectedCertificate(selectedTrustAnchorCertificate) : undefined;

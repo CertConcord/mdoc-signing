@@ -345,7 +345,7 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
   let uri;
   try { uri = new URL(referenceURI); } catch { requireThat(false, 'MDOC_STATUS_REFERENCE'); }
   requireThat(typeof referenceURI === 'string' && uri.protocol === 'https:' &&
-    !uri.username && !uri.password && !uri.hash && !referenceURI.includes('#') &&
+    !uri.username && !uri.password && !uri.hash && (!pqProfile || !referenceURI.includes('#')) &&
     uri.href === referenceURI && integer(reference.get('idx')), 'MDOC_STATUS_REFERENCE');
   const common = { issuer: claims.get('issuer'), docType, namespace, profileID, documentKeyMode, purpose: 'DOCUMENT_SIGN',
     statusAlgorithm: pqProfile ? 'ML-DSA-65' : 'ES256', stateTime, knowledgeTime };
