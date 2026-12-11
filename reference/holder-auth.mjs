@@ -1,7 +1,8 @@
 import { verify, X509Certificate } from 'node:crypto';
 import { Tag, boundedCborView, decode, embedded, encode, encodeBounded, get } from './cbor.mjs';
 import { BASE_PROFILE, SIGNING_DOCTYPE, SIGNING_NAMESPACE, isLegacyClassicalProfile,
-  isDeferredMissingStatusFailure, verifyIssuerSigned, verifySignedDocument } from './base.mjs';
+  isDeferredMissingStatusFailure, verifyIssuerSigned, verifyIssuerSignedDeferred,
+  verifySignedDocument } from './base.mjs';
 import { requireThat, validationFailure } from './errors.mjs';
 import { isNativeBuffer, nativeUint8Copy } from './native-bytes.mjs';
 import { requireClassicalCoverage, selectClassicalOptions } from './classical-deadline.mjs';
@@ -55,6 +56,7 @@ export function prepareHolderAuthentication(sessionTranscript, { holderPublicKey
 export function verifyHolderAuthentication(deviceSigned, credential, {
   issuerKey, certificate, at, sessionTranscript, docType = SIGNING_DOCTYPE,
   profileID = BASE_PROFILE, allowLegacyClassical = false, classicalDeadlines, classicalCoverage,
+  historicalS2,
 } = {}) {
   const { classicalDeadlines: deadlines, classicalCoverage: coverage } =
     selectClassicalOptions({ classicalDeadlines, classicalCoverage });
@@ -64,8 +66,14 @@ export function verifyHolderAuthentication(deviceSigned, credential, {
   const retainedDeviceSigned = nativeUint8Copy(boundedCborView(deviceSigned));
   const retainedCredential = nativeUint8Copy(boundedCborView(credential));
   const retainedTranscript = nativeUint8Copy(boundedCborView(sessionTranscript));
-  const facts = verifyIssuerSigned(retainedCredential,
-    { issuerKey, certificate, at, docType, classicalDeadlines: deadlines, classicalCoverage: coverage });
+  requireThat(historicalS2 === undefined || historicalS2 === 'DEFERRED_V2',
+    'MDOC_HISTORICAL_S2_MODE', 'UNSUPPORTED');
+  requireThat(historicalS2 !== 'DEFERRED_V2' || profileID !== BASE_PROFILE,
+    'MDOC_HISTORICAL_S2_MODE', 'UNSUPPORTED');
+  const facts = historicalS2 === 'DEFERRED_V2' ?
+    verifyIssuerSignedDeferred(retainedCredential, { issuerKey, certificate, at, docType }) :
+    verifyIssuerSigned(retainedCredential,
+      { issuerKey, certificate, at, docType, classicalDeadlines: deadlines, classicalCoverage: coverage });
   requireThat(facts.claims.get(SIGNING_NAMESPACE)?.get('profile_id') === profileID, 'MDOC_HOLDER_PROFILE');
   requireThat(profileID === BASE_PROFILE || (allowLegacyClassical === true && isLegacyClassicalProfile(profileID)),
     'MDOC_HOLDER_PROFILE_UNSUPPORTED', 'UNSUPPORTED');
@@ -96,7 +104,8 @@ export function verifyHolderAuthentication(deviceSigned, credential, {
     verify(algorithm === -7 ? 'sha256' : null, tbs,
       algorithm === -7 ? { key: facts.holderPublicKey, dsaEncoding: 'ieee-p1363' } : facts.holderPublicKey, cose[3]), 'MDOC_HOLDER_SIGNATURE');
   requireThat(same(cose[0], protectedBytes(algorithm)), 'MDOC_HOLDER_HEADERS');
-  const holderCoverage = algorithm === -7 ? requireClassicalCoverage({ deadlines,
+  const holderCoverage = algorithm === -7 && historicalS2 !== 'DEFERRED_V2' ?
+    requireClassicalCoverage({ deadlines,
     coverage, at, algorithm: 'ecdsa-p256', role: 'HOLDER_SIGNATURE', signature: cose[3] }) : undefined;
   return { issuerFacts: facts, holderProof: { tbs, signature: nativeUint8Copy(cose[3]),
     ...(holderCoverage ? { classicalCoverage: holderCoverage } : {}) } };
@@ -128,11 +137,13 @@ export function verifyPresentedSignedDocument(document, signature, credential,
     const statusEvidence = configuredStatus === undefined ? undefined : decode(encodeBounded(configuredStatus));
     const { issuerKey, docType, namespace, profileID, documentKeyMode,
       authorizeIssuer, resolveStatus, stateTime, knowledgeTime, allowLegacyClassical,
-      classicalDeadlines, classicalCoverage } = options;
+      classicalDeadlines, classicalCoverage, historicalS2,
+      authorizeStatusIssuer } = options;
     selectedOptions = { issuerKey, certificate, docType, namespace, profileID,
       documentKeyMode, authorizeIssuer, resolveStatus, stateTime, knowledgeTime,
       statusEvidence, trustAnchorCertificate, requiredProtectedHeaders, allowLegacyClassical,
-      classicalDeadlines, classicalCoverage };
+      classicalDeadlines, classicalCoverage, historicalS2,
+      authorizeStatusIssuer };
   } catch { throw new Error('Untrusted presentation inputs could not be copied'); }
   // Validate the S2 options and fix the deadline table before any callback can alter the caller's object.
   Object.assign(selectedOptions, selectClassicalOptions(selectedOptions));
@@ -168,6 +179,7 @@ export function verifyPresentedSignedDocument(document, signature, credential,
     profileID: selectedOptions.profileID ?? BASE_PROFILE,
     allowLegacyClassical: selectedOptions.allowLegacyClassical,
     classicalDeadlines: selectedOptions.classicalDeadlines,
+    historicalS2: selectedOptions.historicalS2,
     classicalCoverage: input => input.role === 'ISSUER_AUTH' ?
       issuerCoverage && { coverUpperBound: issuerCoverage.coverUpperBound } :
       callerCoverage === undefined ? undefined : callerCoverage(input),

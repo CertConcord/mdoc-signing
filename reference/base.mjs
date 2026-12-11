@@ -5,6 +5,7 @@ import { documentKeyRelation } from './key-relation.mjs';
 import { requireThat, validationFailure } from './errors.mjs';
 import { isNativeBuffer, nativeUint8Copy } from './native-bytes.mjs';
 import { requireClassicalCoverage, selectClassicalOptions } from './classical-deadline.mjs';
+import { verifyLegacyStatusToken } from './legacy-status-token.mjs';
 
 export const SIGNING_DOCTYPE = 'org.certconcord.signer.1';
 export const SIGNING_NAMESPACE = SIGNING_DOCTYPE;
@@ -217,6 +218,16 @@ export function verifyIssuerSigned(credential, { issuerKey, certificate, docType
   return covered ? { ...facts, classicalCoverage: [covered] } : facts;
 }
 
+// Historical composition verifies the issuer signature and its H validity before the
+// caller judges the exact signature's S2 deadline at K. This is not final admission.
+export function verifyIssuerSignedDeferred(credential, { issuerKey, certificate,
+  docType = SIGNING_DOCTYPE, at, allowPartial = false } = {}) {
+  const facts = issuerSignedAt(credential, { issuerKey, certificate, docType, allowPartial }, at);
+  requireThat(facts.issuerAlgorithm === -7 && facts.certificateBound,
+    'MDOC_LEGACY_AUTHENTICATION_REQUIRED');
+  return { ...facts, overall: 'INDETERMINATE', reason: 'MDOC_CLASSICAL_S2_PENDING' };
+}
+
 export function issueIssuerSigned({ namespaces, holderJWK, certificate, privateKey, docType = SIGNING_DOCTYPE, signed, validFrom, validUntil }) {
   requireThat(integer(signed) && integer(validFrom) && integer(validUntil) && signed <= validFrom && validFrom < validUntil && text(docType), 'MDOC_VALIDITY');
   const ds = certificateDetails(certificate), issuerKey = createPublicKey(privateKey);
@@ -266,6 +277,7 @@ function verifySigningCredentialInternal(credential, {
   profileID = BASE_PROFILE, documentKeyMode = 'INDEPENDENT_PQ', authorizeIssuer, resolveStatus,
   stateTime, knowledgeTime, statusEvidence, trustAnchorCertificate,
   allowLegacyClassical = false, classicalDeadlines, classicalCoverage,
+  historicalS2, authorizeStatusIssuer,
 } = {}, deferMissingStatus = false) {
   requireThat(integer(stateTime) && integer(knowledgeTime) && stateTime <= knowledgeTime, 'MDOC_VALIDATION_TIME');
   const { classicalDeadlines: deadlines, classicalCoverage: coverage } =
@@ -281,12 +293,18 @@ function verifySigningCredentialInternal(credential, {
   requireThat(!same(claims.get('subject_id'), claims.get('credential_id')), 'MDOC_IDENTIFIER_REUSED');
   requireThat(text(claims.get('issuer')) && text(profileID) && claims.get('profile_id') === profileID, 'MDOC_PROFILE');
   const pqProfile = profileID === BASE_PROFILE;
+  requireThat(historicalS2 === undefined || historicalS2 === 'DEFERRED_V2',
+    'MDOC_HISTORICAL_S2_MODE', 'UNSUPPORTED');
+  const deferredV2 = historicalS2 === 'DEFERRED_V2';
+  requireThat(!deferredV2 || !pqProfile, 'MDOC_HISTORICAL_S2_MODE', 'UNSUPPORTED');
+  requireThat(!deferredV2 || resolveStatus === undefined,
+    'MDOC_HISTORICAL_STATUS_RESOLVER');
   requireThat(pqProfile || (allowLegacyClassical === true && isLegacyClassicalProfile(profileID)), 'MDOC_PROFILE_UNSUPPORTED', 'UNSUPPORTED');
   if (pqProfile) requireThat(validated.issuerAlgorithm === -49 &&
     validated.holderPublicKey.asymmetricKeyType === 'ml-dsa-65', 'MDOC_PQC_AUTHENTICATION_REQUIRED');
   else requireThat(validated.issuerAlgorithm === -7 && p256(validated.holderPublicKey),
     'MDOC_LEGACY_AUTHENTICATION_REQUIRED');
-  const issuerCoverage = pqProfile ? undefined : requireClassicalCoverage({ deadlines,
+  const issuerCoverage = pqProfile || deferredV2 ? undefined : requireClassicalCoverage({ deadlines,
     coverage, at: stateTime, algorithm: 'ecdsa-p256', role: 'ISSUER_AUTH',
     signature: decode(validated.issuerAuthBytes)[3], certificate: validated.certificateBytes });
   const pqPath = pqProfile ? verifyPqcCertificatePath(validated.certificateChain, trustAnchorCertificate, stateTime) : undefined;
@@ -300,6 +318,8 @@ function verifySigningCredentialInternal(credential, {
   catch { requireThat(false, 'MDOC_DOCUMENT_KEY'); }
   requireThat(same(spki(publicKey), keyBytes) && same(claims.get('signing_key_id'), hash('sha512', keyBytes)), 'MDOC_DOCUMENT_KEY_ID');
   documentKeyRelation(documentKeyMode, keyBytes, spki(validated.holderPublicKey));
+  if (deferredV2) requireThat(p256(publicKey),
+    'MDOC_HISTORICAL_DOCUMENT_ALGORITHM', 'UNSUPPORTED');
   if (pqProfile) requireThat(['ml-dsa-65', 'ml-dsa-87'].includes(publicKey.asymmetricKeyType), 'MDOC_PQC_DOCUMENT_KEY_REQUIRED');
   const issuerPathCertificates = pqPath ? [pqPath.trustAnchorCertificate, ...pqPath.path] :
     [validated.certificateBytes];
@@ -322,20 +342,43 @@ function verifySigningCredentialInternal(credential, {
     trustAnchorCertificate: pqPath && ownedBytes(pqPath.trustAnchorCertificate),
     credentialID: ownedBytes(claims.get('credential_id')) }, 'MDOC_ISSUER_AUTHORIZATION');
   requireThat(authorization.overall === 'VALID', 'MDOC_ISSUER_AUTHORIZATION', authorization.overall);
-  const decision = externalDecision(resolveStatus, { ...common, reference: { uri: reference.get('uri'), idx: reference.get('idx') }, credentialID: ownedBytes(claims.get('credential_id')), certificate: ownedBytes(validated.certificateBytes),
+  const statusRequest = { ...common, reference: { uri: reference.get('uri'), idx: reference.get('idx') }, credentialID: ownedBytes(claims.get('credential_id')), certificate: ownedBytes(validated.certificateBytes),
     ...(pqPath ? { documentPublicKey: ownedBytes(keyBytes),
       holderPublicKey: ownedBytes(holderKeyBytes) } : {}),
     ...(pqPath ? { certificateChain: pqPath.path.map(ownedBytes) } : {}),
     ...(pqPath ? { trustAnchorCertificate: ownedBytes(pqPath.trustAnchorCertificate) } : {}),
-    evidence: retainedStatusEvidence }, 'MDOC_STATUS');
+    evidence: retainedStatusEvidence };
+  const decision = deferredV2 ? verifyLegacyStatusToken(statusRequest) :
+    externalDecision(resolveStatus, statusRequest, 'MDOC_STATUS');
   const outcomes = { GOOD: 'VALID', REVOKED: 'INVALID', INVALID: 'INVALID', STALE: 'INDETERMINATE', MISSING: 'INDETERMINATE', UNKNOWN: 'INDETERMINATE', CONFLICTING: 'INDETERMINATE', UNSUPPORTED: 'UNSUPPORTED' };
   requireThat(typeof decision.status === 'string' && Object.hasOwn(outcomes, decision.status) &&
     outcomes[decision.status] === decision.overall, 'MDOC_STATUS_RESULT');
   if (pqProfile && decision.status === 'GOOD') requireThat(decision.algorithm === 'ML-DSA-65', 'MDOC_PQC_STATUS_REQUIRED');
+  if (deferredV2 && decision.verifiedSignature) {
+    const statusAuthorization = externalDecision(authorizeStatusIssuer, {
+      issuer: claims.get('issuer'), profileID, purpose: 'STATUS_SIGN',
+      uri: reference.get('uri'), certificate: ownedBytes(validated.certificateBytes),
+      signatureHash: decision.verifiedSignature.signatureHash,
+      stateTime, knowledgeTime, tokenTimes: decision.tokenTimes,
+    }, 'MDOC_STATUS_ISSUER_AUTHORIZATION');
+    requireThat(statusAuthorization.overall === 'VALID', 'MDOC_STATUS_ISSUER_AUTHORIZATION',
+      statusAuthorization.overall);
+  }
   const pendingStatusMissing = deferMissingStatus && pqProfile && decision.status === 'MISSING';
   if (!pendingStatusMissing)
     requireThat(decision.overall === 'VALID', 'MDOC_STATUS_' + decision.status, decision.overall);
-  return { result: { ...validated, overall: decision.overall, signingClaims: claims, publicKey, documentKeyMode,
+  const issuerSignature = decode(validated.issuerAuthBytes)[3];
+  const issuerPending = deferredV2 ? Object.freeze({ role: 'ISSUER_AUTH',
+    algorithm: 'ecdsa-p256', deadline: deadlines['ecdsa-p256'],
+    signatureHash: hash('sha256', issuerSignature).toString('hex'),
+    certificateHash: hash('sha256', validated.certificateBytes).toString('hex') }) : undefined;
+  const statusPending = deferredV2 ? Object.freeze({ ...decision.verifiedSignature,
+    deadline: deadlines['ecdsa-p256'] }) : undefined;
+  return { result: { ...validated,
+    overall: deferredV2 ? 'INDETERMINATE' : decision.overall,
+    ...(deferredV2 ? { reason: 'MDOC_CLASSICAL_S2_PENDING',
+      s2Pending: Object.freeze([issuerPending, statusPending]) } : {}),
+    signingClaims: claims, publicKey, documentKeyMode,
     status: decision, authorization, pqPath, representationHash: hash('sha512', validated.credential),
     ...(issuerCoverage ? { classicalCoverage: [issuerCoverage] } : {}) },
     pendingStatusMissing };
@@ -435,12 +478,14 @@ export function verifySignedDocument(document, signature, credential, options) {
       throw new Error('Configured issuer key differs from exported key');
     const { docType, namespace, profileID, documentKeyMode, authorizeIssuer,
       resolveStatus, stateTime, knowledgeTime, allowLegacyClassical,
-      classicalDeadlines, classicalCoverage } = options;
+      classicalDeadlines, classicalCoverage, historicalS2,
+      authorizeStatusIssuer } = options;
     retainedOptions = { certificate: retainedCertificate, issuerKey,
       trustAnchorCertificate: retainedAnchor, requiredProtectedHeaders: retainedHeaders,
       statusEvidence: retainedStatus, docType, namespace, profileID,
       documentKeyMode, authorizeIssuer, resolveStatus, stateTime,
-      knowledgeTime, allowLegacyClassical, classicalDeadlines, classicalCoverage };
+      knowledgeTime, allowLegacyClassical, classicalDeadlines, classicalCoverage,
+      historicalS2, authorizeStatusIssuer };
   } catch { throw new Error('Untrusted document inputs could not be copied'); }
   // Validate the S2 options and fix the deadline table before any callback can alter the caller's object.
   Object.assign(retainedOptions, selectClassicalOptions(retainedOptions));
@@ -458,6 +503,14 @@ export function verifySignedDocument(document, signature, credential, options) {
     requireThat(false, 'MDOC_STATUS_MISSING', 'INDETERMINATE');
   }
   if (pendingStatusMissing) throwSelectedMissingStatus();
+  if (retainedOptions.historicalS2 === 'DEFERRED_V2') {
+    requireThat(documentSignature.signature.length === 64, 'MDOC_DOCUMENT_SIGNATURE');
+    const documentPending = Object.freeze({ role: 'DOCUMENT_SIGNATURE',
+      algorithm: 'ecdsa-p256', deadline: retainedOptions.classicalDeadlines['ecdsa-p256'],
+      signatureHash: hash('sha256', documentSignature.signature).toString('hex') });
+    return { ...validated, documentSignature,
+      s2Pending: Object.freeze([...validated.s2Pending, documentPending]) };
+  }
   if (p256(validated.publicKey)) {
     const documentCoverage = requireClassicalCoverage({ deadlines: retainedOptions.classicalDeadlines,
       coverage: retainedOptions.classicalCoverage, at: retainedOptions.stateTime, algorithm: 'ecdsa-p256',
