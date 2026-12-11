@@ -408,6 +408,9 @@ function signatureParameters(document, { credential, publicKey, requiredProtecte
   const algorithm = (signing ? { 'ml-dsa-65': -49, 'ml-dsa-87': -50 } :
     { 'ml-dsa-65': -49, 'ml-dsa-87': -50, ec: -7 })[publicKey?.asymmetricKeyType];
   requireThat(algorithm && (algorithm !== -7 || p256(publicKey)), 'MDOC_DOCUMENT_ALGORITHM', 'UNSUPPORTED');
+  // Signing retains both inputs before application headers can execute caller code.
+  const signedDocument = signing ? nativeUint8Copy(document) : undefined;
+  const signedCredential = signing ? nativeUint8Copy(credential) : undefined;
   requireThat(types.isMap(requiredProtectedHeaders), 'MDOC_REQUIRED_HEADERS');
   // Capture each pair before advancing an iterator that may reuse its entry array.
   const selectedEntries = [];
@@ -424,8 +427,8 @@ function signatureParameters(document, { credential, publicKey, requiredProtecte
   requireThat([...selectedHeaders.keys()].every(key => eligibleLabel(key) &&
     ![1, 2, 3, 1n, 2n, 3n, CREDENTIAL_HEADER].includes(key)), 'MDOC_REQUIRED_HEADERS');
   const extensions = copy(selectedHeaders);
-  const headers = new Map([[1, algorithm], [2, [CREDENTIAL_HEADER, ...extensions.keys()]], [3, 'application/certconcord-mdoc-document'], [CREDENTIAL_HEADER, hash('sha512', credential)], ...extensions]);
-  const protectedBytes = encode(headers), payload = nativeUint8Copy(document);
+  const headers = new Map([[1, algorithm], [2, [CREDENTIAL_HEADER, ...extensions.keys()]], [3, 'application/certconcord-mdoc-document'], [CREDENTIAL_HEADER, hash('sha512', signing ? signedCredential : credential)], ...extensions]);
+  const protectedBytes = encode(headers), payload = signing ? signedDocument : nativeUint8Copy(document);
   return { algorithm, protectedBytes, payload,
     tbs: encode(['Signature1', protectedBytes, Buffer.alloc(0), payload]), publicKey };
 }

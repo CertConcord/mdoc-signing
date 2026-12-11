@@ -1,0 +1,29 @@
+{
+  "source": {
+    "vector": "vectors/pqc-document-headers.json",
+    "sha256": "e20bfd6d992ff31f12a65976eb31ed654c857aa6777299309e373546a7ef9a41",
+    "caseID": "pqc-document-critical-canonical"
+  },
+  "cases": [
+    {
+      "id": "pqc-document-prepare-original",
+      "mutateDuringHeaderIteration": [],
+      "expected": { "overall": "VALID" }
+    },
+    {
+      "id": "pqc-document-prepare-document-mutated",
+      "mutateDuringHeaderIteration": ["document"],
+      "expected": { "overall": "VALID" }
+    },
+    {
+      "id": "pqc-document-prepare-credential-mutated",
+      "mutateDuringHeaderIteration": ["credential"],
+      "expected": { "overall": "VALID" }
+    },
+    {
+      "id": "pqc-document-prepare-both-mutated",
+      "mutateDuringHeaderIteration": ["document", "credential"],
+      "expected": { "overall": "VALID" }
+    }
+  ]
+}
