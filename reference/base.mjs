@@ -240,7 +240,10 @@ export function verifyIssuerSignedDeferred(credential, options = {}) {
 
 export function issueIssuerSigned({ namespaces, holderJWK, certificate, privateKey, docType = SIGNING_DOCTYPE, signed, validFrom, validUntil }) {
   requireThat(integer(signed) && integer(validFrom) && integer(validUntil) && signed <= validFrom && validFrom < validUntil && text(docType), 'MDOC_VALIDITY');
-  const ds = certificateDetails(certificate), issuerKey = createPublicKey(privateKey);
+  requireThat(isNativeBuffer(certificate), 'MDOC_CERTIFICATE');
+  const selectedCertificate = nativeUint8Copy(certificate);
+  const ds = certificateDetails(selectedCertificate);
+  const issuerKey = createPublicKey(privateKey);
   requireThat(issuerAlgorithm(issuerKey) !== -7, 'MDOC_ISSUER_ALGORITHM_UNSUPPORTED', 'UNSUPPORTED');
   // Refuse a classical device key before reading or encoding any of its coordinates.
   requireThat(holderJWK?.kty !== 'EC', 'MDOC_HOLDER_KEY_UNSUPPORTED', 'UNSUPPORTED');
@@ -259,10 +262,10 @@ export function issueIssuerSigned({ namespaces, holderJWK, certificate, privateK
     nameSpaces.set(namespace, items); valueDigests.set(namespace, digests);
   }
   const mso = { version: '1.0', digestAlgorithm: 'SHA-256', valueDigests, deviceKeyInfo: { deviceKey }, docType, validityInfo: { signed: stamp(signed), validFrom: stamp(validFrom), validUntil: stamp(validUntil) } };
-  const protectedBytes = encode(new Map([[1, algorithm], [34, [-16, hash('sha256', certificate)]]])), payload = encode(embedded(mso));
+  const protectedBytes = encode(new Map([[1, algorithm], [34, [-16, hash('sha256', selectedCertificate)]]])), payload = encode(embedded(mso));
   const signature = sign(issuerDigest(algorithm), encode(['Signature1', protectedBytes, Buffer.alloc(0), payload]), issuerSignatureOptions(privateKey, algorithm));
-  const credential = encode({ nameSpaces, issuerAuth: [protectedBytes, new Map([[33, certificate]]), payload, signature] });
-  verifyIssuerSigned(credential, { issuerKey, certificate, docType, at: validFrom, allowPartial: false });
+  const credential = encode({ nameSpaces, issuerAuth: [protectedBytes, new Map([[33, selectedCertificate]]), payload, signature] });
+  verifyIssuerSigned(credential, { issuerKey, certificate: selectedCertificate, docType, at: validFrom, allowPartial: false });
   return credential;
 }
 
