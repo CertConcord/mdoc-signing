@@ -44,6 +44,7 @@ function parameters(vector) {
     allowLegacyClassical: true,
     stateTime: vector.stateTime, knowledgeTime: vector.knowledgeTime, statusEvidence: vector.statusEvidence,
     authorizeIssuer: vector.policy === 'issuer-authorization-missing' ? undefined : context => {
+      assert.equal(Object.hasOwn(context, 'msoValidity'), false);
       const selected = new X509Certificate(context.certificate);
       const admitted = vector.policy !== 'issuer-not-admitted' && selected.verify(root.publicKey) && selected.issuer === root.subject && selected.keyUsage.includes('1.0.18013.5.1.2') && context.issuer === vectors.trust.issuer && context.purpose === 'DOCUMENT_SIGN';
       return { overall: admitted ? 'VALID' : 'INVALID' };

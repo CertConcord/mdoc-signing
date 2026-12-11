@@ -17,6 +17,7 @@ const registry = new Map([
   ['build-pqc-holder-parameter-set.mjs', ['pqc-holder-parameter-set.json']],
   ['build-pqc-identifiers.mjs', ['pqc-identifiers.json']],
   ['build-pqc-intermediate-parameter-set.mjs', ['pqc-intermediate-parameter-set.json']],
+  ['build-pqc-issuer-authority-times.mjs', ['pqc-issuer-authority-times.json']],
   ['build-pqc-issuer-ca-key-role.mjs', ['pqc-root-issuer-key-role.json',
     'pqc-intermediate-issuer-key-role.json']],
   ['build-pqc-issuer-headers.mjs', ['pqc-issuer-headers.json']],
@@ -54,6 +55,7 @@ const replay = new Map([
   ['build-pqc-holder-parameter-set.mjs', 'pqc-holder-parameter-set.test.mjs'],
   ['build-pqc-identifiers.mjs', 'pqc-identifiers.test.mjs'],
   ['build-pqc-intermediate-parameter-set.mjs', 'pqc-intermediate-parameter-set.test.mjs'],
+  ['build-pqc-issuer-authority-times.mjs', 'pqc-issuer-authority-times.test.mjs'],
   ['build-pqc-issuer-ca-key-role.mjs', 'pqc-root-issuer-key-role.test.mjs'],
   ['build-pqc-issuer-headers.mjs', 'pqc-issuer-headers.test.mjs'],
   ['build-pqc-large-critical.mjs', 'document-large-critical.test.mjs'],
@@ -119,6 +121,14 @@ try {
           assert.equal(new Set(rebuiltIDs).size, rebuiltIDs.length, `${name}: regenerated case IDs`);
           assert.deepEqual(rebuiltIDs, savedIDs, `${builder}/${name}: case IDs`);
           if (regenerated.profile !== original.profile) failures.push(`${builder}/${name}: profile label differs`);
+          if (name === 'pqc-issuer-authority-times.json' &&
+            !isDeepStrictEqual(regenerated.trust.issuerAuthorityWindow,
+              original.trust.issuerAuthorityWindow))
+            failures.push(`${builder}/${name}: issuer authority window differs`);
+          if (name === 'pqc-issuer-authority-times.json')
+            for (const key of ['stateTime', 'knowledgeTime'])
+              if (!isDeepStrictEqual(regenerated.base[key], original.base[key]))
+                failures.push(`${builder}/${name}: ${key} differs`);
           if (original.fixtures !== undefined || regenerated.fixtures !== undefined) {
             for (const [label, vector] of [['saved', original], ['regenerated', regenerated]]) {
               assert(Array.isArray(vector.fixtures), `${name}: ${label} fixtures`);
@@ -144,6 +154,9 @@ try {
                 failures.push(`${builder}/${saved.id}: ${key} differs`);
               }
             }
+            if (name === 'pqc-issuer-authority-times.json' &&
+              !isDeepStrictEqual(rebuilt.msoValidity, saved.msoValidity))
+              failures.push(`${builder}/${saved.id}: msoValidity differs`);
             const expected = rebuilt.expected;
             const overall = expected.overall ?? (expected.outcome === 'RETURNED' ? 'VALID' : undefined);
             const listedCase = byID.get(rebuilt.id);
