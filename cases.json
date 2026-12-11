@@ -1411,6 +1411,16 @@
     {"id": "pqc-status-uri-canonical-missing", "overall": "INDETERMINATE", "reason": "MDOC_STATUS_MISSING", "vector": "vectors/pqc-status-uri-forms.json"},
     {"id": "pqc-status-uri-empty-fragment-rejected", "overall": "INVALID", "reason": "MDOC_STATUS_REFERENCE", "vector": "vectors/pqc-status-uri-forms.json"},
     {"id": "pqc-status-issuer-canonical-valid", "overall": "VALID", "vector": "vectors/pqc-status-uri-forms.json"},
-    {"id": "pqc-status-issuer-empty-fragment-rejected", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pqc-status-uri-forms.json"}
+    {"id": "pqc-status-issuer-empty-fragment-rejected", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pqc-status-uri-forms.json"},
+    {"id": "pqc-default-status-authority-allowed", "overall": "VALID", "vector": "vectors/pqc-default-status-authority.json", "scope": "A trusted STATUS_SIGN record admits the original signed status JWT for the issuer, certificate, list URI and historical times in both complete entries."},
+    {"id": "pqc-default-status-authority-denied", "overall": "INVALID", "reason": "MDOC_STATUS_INVALID", "vector": "vectors/pqc-default-status-authority.json", "scope": "A matching trusted status record explicitly denies list signing while all original signatures remain valid."},
+    {"id": "pqc-default-status-authority-no-record", "overall": "INDETERMINATE", "reason": "MDOC_STATUS_UNKNOWN", "vector": "vectors/pqc-default-status-authority.json", "scope": "No trusted status-signing history is available for the selected signed token and request."},
+    {"id": "pqc-default-status-authority-document-only", "overall": "INDETERMINATE", "reason": "MDOC_STATUS_UNKNOWN", "vector": "vectors/pqc-default-status-authority.json", "scope": "A document-signing grant for the same issuer and certificate does not establish status-list authority."},
+    {"id": "pqc-default-status-authority-other-issuer", "overall": "INDETERMINATE", "reason": "MDOC_STATUS_UNKNOWN", "vector": "vectors/pqc-default-status-authority.json", "scope": "A status grant for another issuer cannot authorize the authenticated issuer."},
+    {"id": "pqc-default-status-authority-other-certificate", "overall": "INDETERMINATE", "reason": "MDOC_STATUS_UNKNOWN", "vector": "vectors/pqc-default-status-authority.json", "scope": "A status grant for another certificate cannot authorize the exact original signer DER."},
+    {"id": "pqc-default-status-authority-other-uri", "overall": "INDETERMINATE", "reason": "MDOC_STATUS_UNKNOWN", "vector": "vectors/pqc-default-status-authority.json", "scope": "A status grant for another list URI cannot authorize the issuer-authenticated reference."},
+    {"id": "pqc-default-status-authority-other-issue-time", "overall": "INDETERMINATE", "reason": "MDOC_STATUS_UNKNOWN", "vector": "vectors/pqc-default-status-authority.json", "scope": "A status grant for another issue time does not cover the authenticated JWT iat."},
+    {"id": "pqc-default-status-authority-other-request-time", "overall": "INDETERMINATE", "reason": "MDOC_STATUS_UNKNOWN", "vector": "vectors/pqc-default-status-authority.json", "scope": "A status grant for another historical state time does not cover this request."},
+    {"id": "pqc-default-status-authority-late-record", "overall": "INDETERMINATE", "reason": "MDOC_STATUS_UNKNOWN", "vector": "vectors/pqc-default-status-authority.json", "scope": "A status grant known only after the selected knowledge time cannot authorize this request."}
   ]
 }
