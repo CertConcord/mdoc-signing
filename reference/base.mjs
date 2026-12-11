@@ -327,7 +327,13 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
     [validated.certificateBytes];
   const issuerPathKeys = issuerPathCertificates.map(value => spki(certificateDetails(value).publicKey));
   const holderKeyBytes = spki(validated.holderPublicKey);
-  if (deferredV2) requireThat(!same(keyBytes, holderKeyBytes), 'MDOC_KEY_ROLE_COLLISION');
+  if (deferredV2) {
+    // A P-256 point has multiple legal SPKI encodings; compare the imported point.
+    const documentPoint = publicKey.export({ format: 'jwk' });
+    const holderPoint = validated.holderPublicKey.export({ format: 'jwk' });
+    requireThat(documentPoint.x !== holderPoint.x || documentPoint.y !== holderPoint.y,
+      'MDOC_KEY_ROLE_COLLISION');
+  }
   requireThat(issuerPathKeys.every(value =>
     !same(keyBytes, value) && (!pqProfile || !same(holderKeyBytes, value))),
   'MDOC_KEY_ROLE_COLLISION');

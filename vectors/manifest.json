@@ -42,6 +42,6 @@
     "vectors/pqc-external-status-nbf.json": "61c13d32dc2b6bbf15a03cf9988945ac2b809ea84928f222f6691951b4ce6e17",
     "vectors/pqc-shared-intermediate-status.json": "827d0b45d5a909dc2b14f3af27fd3166620526bf72e1142fd4470da6fc906b07",
     "vectors/pq-status-validity-priority.json": "99d0752f0fed28ad427b22d83a711364ec595a3998d316460a33839c8fe5f8ec",
-    "vectors/historical-v2-deferred-s2.json": "f2e096734db251402a23e9a661ca77956b1bfef6d33463b91d37efe243804ecb"
+    "vectors/historical-v2-deferred-s2.json": "3154a75b5291b74764c2311e23286bcd97eb3dc951d4af3b36d43adb983b0c96"
   }
 }

@@ -79,6 +79,22 @@ const sameKeyPrepared = prepareLegacyDocumentSignature(document,
   { credential: sameKeyCredential, publicKey: holder.publicKey });
 const sameKeySignature = sameKeyPrepared.finish(sign('sha256', sameKeyPrepared.tbs,
   { key: holder.privateKey, dsaEncoding: 'ieee-p1363' }));
+const holderCoordinates = holder.publicKey.export({ format: 'jwk' });
+const pointX = Buffer.from(holderCoordinates.x, 'base64url');
+const pointY = Buffer.from(holderCoordinates.y, 'base64url');
+const compressedHolderSPKI = seq(
+  seq(oid('1.2.840.10045.2.1'), oid('1.2.840.10045.3.1.7')),
+  tlv(0x03, Buffer.concat([Buffer.from([0, pointY.at(-1) & 1 ? 3 : 2]), pointX])));
+const alternatePointCredential = issueLegacyIssuerSigned({
+  namespaces: { [SIGNING_NAMESPACE]: { ...claims, signing_key: compressedHolderSPKI,
+    signing_key_id: hash('sha512', compressedHolderSPKI), document_key_mode: 'PASSKEY_KEY' } },
+  holderJWK: holderCoordinates, certificate,
+  privateKey: issuer.privateKey, signed: h - 10, validFrom: h - 2, validUntil: h + 500 });
+const alternatePointPrepared = prepareLegacyDocumentSignature(document,
+  { credential: alternatePointCredential, publicKey: holder.publicKey });
+const alternatePointSignature = alternatePointPrepared.finish(sign('sha256',
+  alternatePointPrepared.tbs,
+  { key: holder.privateKey, dsaEncoding: 'ieee-p1363' }));
 const sessionTranscript = encode([null, null, Buffer.alloc(32, 7)]);
 const holderPrepared = prepareLegacyHolderAuthentication(sessionTranscript,
   { holderPublicKey: holder.publicKey });
@@ -140,6 +156,10 @@ const cases = [
   { id: 'same-holder-document-key', knowledgeTime: h + 3, deadline: h + 2,
     cover: 'none', credential: hex(sameKeyCredential), signature: hex(sameKeySignature),
     documentKeyMode: 'DEVICE_KEY', expected: 'INVALID', reason: 'MDOC_KEY_ROLE_COLLISION' },
+  { id: 'same-holder-point-different-spki', knowledgeTime: h + 3, deadline: h + 2,
+    cover: 'none', credential: hex(alternatePointCredential),
+    signature: hex(alternatePointSignature), documentKeyMode: 'PASSKEY_KEY',
+    expected: 'INVALID', reason: 'MDOC_KEY_ROLE_COLLISION' },
   { id: 'document-unselected-protected-header', knowledgeTime: h + 3, deadline: h + 2, cover: 'none', signature: hex(alternateDocumentSignature), expected: 'INVALID', reason: 'MDOC_DOCUMENT_PROTECTED_HEADERS' },
   { id: 'bad-status-before-cover', knowledgeTime: h + 3, deadline: h + 2, cover: 'none', statusEvidence: badStatusSegments.join('.'), expected: 'INVALID', reason: 'MDOC_STATUS_INVALID' },
   { id: 'bad-status-other-signer', knowledgeTime: h + 3, deadline: h + 2, cover: 'none', statusEvidence: otherStatusSegments.join('.'), expected: 'INVALID', reason: 'MDOC_STATUS_INVALID' },
@@ -172,6 +192,7 @@ const catalogCases = cases.map(entry => {
     entry.id.startsWith('document-') ||
     entry.id.startsWith('status-') ||
     ['unselected-v2', 'deferred-status-stale', 'same-holder-document-key',
+      'same-holder-point-different-spki',
       'historical-state-before-status-iat'].includes(entry.id);
   return { ...fields,
     componentDocumentExpected: componentFailure && entry.id !== 'bad-holder-before-cover' ?

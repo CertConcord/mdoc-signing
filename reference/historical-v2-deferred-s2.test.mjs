@@ -59,8 +59,13 @@ function composeAtKnowledge(result, input, entry) {
     DOCUMENT_SIGNATURE: 'DOCUMENT_SIGNATURE',
   };
   const derived = new Set(entry.derivedRoles ?? []);
+  const factsByRole = new Map(result.s2Pending.map(fact => [fact.role, fact]));
+  assert.equal(factsByRole.size, 3);
   try {
-    for (const fact of result.s2Pending) {
+    // Framework consumes issuer, document, then status, independently of the
+    // component's published fact-array order.
+    for (const role of ['ISSUER_AUTH', 'DOCUMENT_SIGNATURE', 'STATUS_JWS']) {
+      const fact = factsByRole.get(role);
       assert.equal(fact.algorithm, 'ecdsa-p256');
       assert.equal(fact.deadline, entry.deadline);
       assert.equal(fact.signatureHash, sha256(original[fact.role]));
@@ -161,6 +166,26 @@ test('a genuinely signed same-key v2 credential remains available only to indepe
   assert.equal(evaluatePresentedSignedDocument(bytes(input.document), bytes(input.signature),
     bytes(input.credential), bytes(input.deviceSigned),
     bytes(input.sessionTranscript), options).overall, 'VALID');
+});
+
+test('a compressed SPKI for the same P-256 point cannot masquerade as an independent key', () => {
+  const entry = vector.cases.find(item => item.id === 'same-holder-point-different-spki');
+  const input = selected(entry), certificate = bytes(input.certificate);
+  const issuer = inspectIssuerSigned(bytes(input.credential), {
+    issuerKey: new X509Certificate(certificate).publicKey, certificate });
+  const claims = issuer.claims.get(SIGNING_NAMESPACE);
+  const rawSigningKey = claims.get('signing_key');
+  const documentKey = createPublicKey({ key: rawSigningKey, type: 'spki', format: 'der' });
+  assert.notDeepEqual(rawSigningKey,
+    issuer.holderPublicKey.export({ type: 'spki', format: 'der' }));
+  assert.deepEqual(documentKey.export({ format: 'jwk' }),
+    issuer.holderPublicKey.export({ format: 'jwk' }));
+  assert.deepEqual(claims.get('signing_key_id'),
+    createHash('sha512').update(rawSigningKey).digest());
+  const cose = decode(bytes(input.signature));
+  assert.ok(verify('sha256',
+    encode(['Signature1', cose[0], Buffer.alloc(0), bytes(input.document)]),
+    { key: documentKey, dsaEncoding: 'ieee-p1363' }, cose[3]));
 });
 
 test('the new status-authority option is read once only when selected', () => {
@@ -315,5 +340,11 @@ for (const entry of vector.cases) test('historical deferred S2: ' + entry.id, ()
     if (entry.id === 'crossed-existing-full-cover') assert.equal(composed.calls.length, 0);
     if (entry.id === 'crossed-existing-partial-cover')
       assert.deepEqual(composed.calls.map(call => call.role), ['DOCUMENT_SIGNATURE']);
+    if (entry.id === 'only-document-uncovered')
+      assert.deepEqual(composed.calls.map(call => call.role),
+        ['MDOC_ISSUER_AUTH', 'DOCUMENT_SIGNATURE']);
+    if (entry.id === 'only-status-uncovered')
+      assert.deepEqual(composed.calls.map(call => call.role),
+        ['MDOC_ISSUER_AUTH', 'DOCUMENT_SIGNATURE', 'MDOC_STATUS']);
   }
 });
