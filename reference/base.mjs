@@ -241,7 +241,10 @@ export function verifyIssuerSignedDeferred(credential, options = {}) {
 export function issueIssuerSigned({ namespaces, holderJWK, certificate, privateKey, docType = SIGNING_DOCTYPE, signed, validFrom, validUntil }) {
   requireThat(integer(signed) && integer(validFrom) && integer(validUntil) && signed <= validFrom && validFrom < validUntil && text(docType), 'MDOC_VALIDITY');
   requireThat(isNativeBuffer(certificate), 'MDOC_CERTIFICATE');
-  const selectedCertificate = nativeUint8Copy(certificate);
+  let selectedCertificate;
+  try { selectedCertificate = nativeUint8Copy(certificate); }
+  catch { requireThat(false, 'MDOC_CERTIFICATE'); }
+  requireThat(selectedCertificate.length > 0, 'MDOC_CERTIFICATE');
   const ds = certificateDetails(selectedCertificate);
   const issuerKey = createPublicKey(privateKey);
   requireThat(issuerAlgorithm(issuerKey) !== -7, 'MDOC_ISSUER_ALGORITHM_UNSUPPORTED', 'UNSUPPORTED');

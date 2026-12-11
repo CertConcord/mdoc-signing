@@ -15,6 +15,9 @@ const source = JSON.parse(sourceBytes);
 const certificate = Buffer.from(source.fixture.certificate, 'hex');
 const privateKey = createPrivateKey({ key: source.fixture.issuerPrivateJWK, format: 'jwk' });
 const issuerKey = createPublicKey(privateKey);
+const certificateKey = new X509Certificate(certificate).publicKey;
+assert.deepEqual(certificateKey.export({ type: 'spki', format: 'der' }),
+  issuerKey.export({ type: 'spki', format: 'der' }));
 const holderJWK = generateKeyPairSync('ml-dsa-65').publicKey.export({ format: 'jwk' });
 const signed = Math.ceil(new X509Certificate(certificate).validFromDate.getTime() / 1000) + 1;
 const validFrom = signed + 1;
@@ -27,8 +30,8 @@ for (const row of vector.cases) test(row.id, () => {
   changedCertificate[changedCertificate.length - 1] ^= 1;
   assert.equal(sha256(selectedCertificate).toString('hex'), vector.certificateSHA256);
   assert.equal(sha256(changedCertificate).toString('hex'), vector.changedCertificateSHA256);
-  assert.equal(new X509Certificate(selectedCertificate).verify(issuerKey), true);
-  assert.equal(new X509Certificate(changedCertificate).verify(issuerKey), false);
+  assert.equal(new X509Certificate(selectedCertificate).verify(certificateKey), true);
+  assert.equal(new X509Certificate(changedCertificate).verify(certificateKey), false);
   const namespaces = new Map([['test', new Map([['claim', 'value']])]]);
   let iterations = 0;
   if (row.kind === 'iterator-change') namespaces[Symbol.iterator] = function* () {
@@ -51,11 +54,24 @@ for (const row of vector.cases) test(row.id, () => {
   assert.deepEqual(decode(issuerAuth[0]).get(34)[1], sha256(selectedCertificate));
   assert.equal(verifySignature(null,
     encode(['Signature1', issuerAuth[0], Buffer.alloc(0), issuerAuth[2]]),
-    issuerKey, issuerAuth[3]), true);
+    certificateKey, issuerAuth[3]), true);
   if (row.kind === 'iterator-change') {
     assert.deepEqual(callerCertificate, changedCertificate);
     assert.throws(() => verifyIssuerSigned(credential, { issuerKey,
       certificate: changedCertificate, at: validFrom }),
     { code: row.expected.changedCertificateReason });
   }
+});
+
+for (const kind of ['empty', 'detached']) test(`reject ${kind} native certificate`, () => {
+  const invalidCertificate = Buffer.alloc(kind === 'empty' ? 0 : certificate.length);
+  if (kind === 'detached') structuredClone(invalidCertificate.buffer,
+    { transfer: [invalidCertificate.buffer] });
+  const namespaces = new Map([['test', new Map([['claim', 'value']])]]);
+  let iterations = 0;
+  namespaces[Symbol.iterator] = function* () { iterations++; yield* Map.prototype[Symbol.iterator].call(this); };
+  assert.throws(() => issueIssuerSigned({ namespaces, holderJWK,
+    certificate: invalidCertificate, privateKey, signed, validFrom, validUntil }),
+  { code: 'MDOC_CERTIFICATE' });
+  assert.equal(iterations, 0);
 });
