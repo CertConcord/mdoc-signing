@@ -18,6 +18,7 @@ const holderPublicKey = createPublicKey({ key: bytes(corpus.base.holderPublicKey
 const documentPublicKey = createPublicKey({ key: bytes(corpus.base.documentPublicKeyDER),
   format: 'der', type: 'spki' });
 const selected = entry => ({ ...corpus.base, ...entry });
+const selectedCases = corpus.cases.map(selected);
 const verdict = result => ({ overall: result.overall,
   ...(result.reason ? { reason: result.reason } : {}) });
 
@@ -39,7 +40,7 @@ function options(item) {
 test('both original issuer-signed MSOs bind the same holder key and verify independently', () => {
   assert(root.ca && root.verify(root.publicKey));
   assert(!leaf.ca && leaf.verify(root.publicKey) && leaf.issuer === root.subject);
-  const [bare, tagged] = corpus.cases.map(entry => selected(entry));
+  const [bare, tagged] = selectedCases;
   const [bareCredential, taggedCredential] = [bare, tagged].map(item => decode(bytes(item.credential)));
   assert.deepEqual(get(bareCredential, 'nameSpaces'), get(taggedCredential, 'nameSpaces'));
   const [bareAuth, taggedAuth] = [bareCredential, taggedCredential].map(item => get(item, 'issuerAuth'));
@@ -64,12 +65,17 @@ test('both original issuer-signed MSOs bind the same holder key and verify indep
 });
 
 test('both detached document signatures and the shared DeviceSigned verify mathematically', () => {
-  const parts = corpus.base.statusEvidence.split('.');
-  assert.equal(parts.length, 3);
-  assert(verify(null, Buffer.from(`${parts[0]}.${parts[1]}`), leaf.publicKey,
-    Buffer.from(parts[2], 'base64url')));
-  for (const entry of corpus.cases) {
-    const item = selected(entry);
+  assert.equal(selectedCases.length, 2);
+  const [bare, tagged] = selectedCases;
+  assert.equal(bare.statusEvidence, tagged.statusEvidence);
+  assert.deepEqual(bytes(bare.deviceSigned), bytes(tagged.deviceSigned));
+  assert.deepEqual(bytes(bare.sessionTranscript), bytes(tagged.sessionTranscript));
+  for (const item of selectedCases) {
+    const parts = item.statusEvidence.split('.');
+    assert.equal(parts.length, 3);
+    assert(verify(null, Buffer.from(`${parts[0]}.${parts[1]}`),
+      new X509Certificate(bytes(item.certificate)).publicKey,
+      Buffer.from(parts[2], 'base64url')));
     const documentSignature = decode(bytes(item.signature));
     const protectedHeaders = decode(documentSignature[0]);
     assert.equal(protectedHeaders.get(1), -49);
@@ -87,13 +93,13 @@ test('both detached document signatures and the shared DeviceSigned verify mathe
   }
 });
 
-for (const entry of corpus.cases) test('signed PQ device-key selection: ' + entry.id, () => {
-  const item = selected(entry), configured = options(item);
+for (const item of selectedCases) test('signed PQ device-key selection: ' + item.id, () => {
+  const configured = options(item);
   const document = evaluateSignedDocument(bytes(item.document), bytes(item.signature),
     bytes(item.credential), configured);
   const presentation = evaluatePresentedSignedDocument(bytes(item.document),
     bytes(item.signature), bytes(item.credential), bytes(item.deviceSigned),
     bytes(item.sessionTranscript), options(item));
-  assert.deepEqual(verdict(document), entry.expected);
-  assert.deepEqual(verdict(presentation), entry.expected);
+  assert.deepEqual(verdict(document), item.expected);
+  assert.deepEqual(verdict(presentation), item.expected);
 });
