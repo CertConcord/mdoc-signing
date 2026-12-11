@@ -821,6 +821,19 @@
       "scope": "A DeviceSigned proof by the selected ML-DSA-65 MSO device key passes the holder primitive."
     },
     {
+      "id": "pqc-device-key-bare-public-key",
+      "overall": "VALID",
+      "vector": "vectors/pqc-device-key-kid.json",
+      "scope": "An issuer-signed MSO with the selected three-label ML-DSA-65 device key admits the same valid DeviceSigned proof in a complete presentation."
+    },
+    {
+      "id": "pqc-device-key-signed-kid-rejected",
+      "overall": "INVALID",
+      "reason": "COSE_KEY",
+      "vector": "vectors/pqc-device-key-kid.json",
+      "scope": "An independently signed MSO with a byte-string kid beside the same holder public key is outside the selected experimental device-key field set; the detached document and holder signatures remain mathematically valid."
+    },
+    {
       "id": "pqc-reject-holder-proof-ml-dsa-87",
       "overall": "INVALID",
       "reason": "MDOC_HOLDER_PQC_REQUIRED",
