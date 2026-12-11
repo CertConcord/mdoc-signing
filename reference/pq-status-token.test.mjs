@@ -102,7 +102,7 @@ const selectedTokens = load('pq-status-token');
 const selectedCertificate = bytes(selectedTokens.certificate);
 const selectedRoot = new X509Certificate(bytes(selectedTokens.rootCertificate));
 const selectedLeaf = new X509Certificate(selectedCertificate);
-test('selected audience is read only for a signed aud claim', () => {
+test('selected audience is read only after signed aud validation is reached', () => {
   const selectedRequest = entry => ({
     evidence: entry.evidence, reference: selectedTokens.reference,
     certificate: selectedCertificate, stateTime: selectedTokens.stateTime,
@@ -144,6 +144,9 @@ test('selected audience is read only for a signed aud claim', () => {
     audienceReads++;
     return 'https://selected.example/rp';
   } });
+  assert.equal(verifyPqStatusToken({ ...selectedRequest(withAud),
+    certificate: bytes(selectedTokens.rootCertificate) }, selectedAudience).status, 'INVALID');
+  assert.equal(audienceReads, 0);
   assert.equal(verifyPqStatusToken(selectedRequest(withAud), selectedAudience).status, 'GOOD');
   assert.equal(audienceReads, 1);
 });

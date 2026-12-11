@@ -13,6 +13,7 @@ const root = new X509Certificate(bytes(vectors.rootCertificate));
 const leaf = new X509Certificate(bytes(vectors.certificate));
 const statusLeaf = new X509Certificate(bytes(vectors.statusCertificate));
 const canonicalStatusIssuer = 'https://status.example/pq/signer';
+const canonicalListURI = 'https://issuer.example/pq/status/uri';
 
 test('signed status URI form fixtures retain valid PQ issuer and document mathematics', () => {
   assert(root.ca && root.verify(root.publicKey));
@@ -20,6 +21,7 @@ test('signed status URI form fixtures retain valid PQ issuer and document mathem
   assert(!statusLeaf.ca && statusLeaf.verify(root.publicKey));
   assert(statusLeaf.keyUsage.includes('1.3.6.1.5.5.7.3.45'));
   assert.equal(vectors.statusIssuer, canonicalStatusIssuer);
+  assert.equal(vectors.selectedURI, canonicalListURI);
   for (const entry of vectors.cases) {
     const credential = get(decode(bytes(entry.credential)), 'issuerAuth');
     assert(verify(null, encode(['Signature1', credential[0], Buffer.alloc(0), credential[2]]),
@@ -31,7 +33,7 @@ test('signed status URI form fixtures retain valid PQ issuer and document mathem
     const claims = facts.claims.get(SIGNING_NAMESPACE);
     const signedReference = claims.get('status').get('status_list');
     const expectedURI = entry.id === 'pqc-status-uri-empty-fragment-rejected' ?
-      vectors.selectedURI + '#' : vectors.selectedURI;
+      canonicalListURI + '#' : canonicalListURI;
     assert.equal(signedReference.get('uri'), expectedURI);
     assert.equal(signedReference.get('idx'), 1);
     assert.equal(entry.selectedURI, expectedURI);
@@ -50,7 +52,7 @@ test('signed status URI form fixtures retain valid PQ issuer and document mathem
       const [header, payload, signature] = entry.statusEvidence.split('.');
       const statusClaims = JSON.parse(Buffer.from(payload, 'base64url'));
       assert.equal(statusClaims.iss, expectedIssuer);
-      assert.equal(statusClaims.sub, vectors.selectedURI);
+      assert.equal(statusClaims.sub, canonicalListURI);
       assert(verify(null, Buffer.from(header + '.' + payload), statusLeaf.publicKey,
         Buffer.from(signature, 'base64url')));
     } else {
