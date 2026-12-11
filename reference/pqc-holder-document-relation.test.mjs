@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash, createPublicKey, verify, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { BASE_PROFILE, CREDENTIAL_HEADER, evaluateSignedDocument,
-  SIGNING_DOCTYPE } from './base.mjs';
-import { decode, embedded, encode, get } from './cbor.mjs';
+  SIGNING_DOCTYPE, SIGNING_NAMESPACE } from './base.mjs';
+import { decode, embedded, encode, get, unembed } from './cbor.mjs';
 import { evaluatePresentedSignedDocument } from './holder-auth.mjs';
 import { verifyPqStatusToken } from './pq-status-token.mjs';
 
@@ -27,6 +27,22 @@ function documentMath(item, publicKey) {
     createHash('sha512').update(bytes(item.credential)).digest());
   return verify(null, encode(['Signature1', signature[0], Buffer.alloc(0),
     bytes(item.document)]), publicKey, signature[3]);
+}
+function statusMath(item) {
+  const parts = item.statusEvidence.split('.');
+  assert.equal(parts.length, 3);
+  const signer = new X509Certificate(bytes(item.certificate)).publicKey;
+  return verify(null, Buffer.from(`${parts[0]}.${parts[1]}`), signer,
+    Buffer.from(parts[2], 'base64url'));
+}
+function holderMath(item) {
+  const device = decode(bytes(item.deviceSigned));
+  const proof = get(get(device, 'deviceAuth'), 'deviceSignature');
+  const payload = encode(embedded(['DeviceAuthentication',
+    decode(bytes(item.sessionTranscript)), SIGNING_DOCTYPE,
+    get(device, 'nameSpaces')]));
+  return verify(null, encode(['Signature1', proof[0], Buffer.alloc(0), payload]),
+    holderKey, proof[3]);
 }
 function configured(item, calls) {
   return {
@@ -62,6 +78,16 @@ test('original issuer, status, document and holder signatures verify independent
   assert.equal(a.sessionTranscript, b.sessionTranscript);
   assert.equal(a.statusEvidence, b.statusEvidence);
   assert.notEqual(a.document, b.document);
+  assert.notEqual(a.signature, b.signature);
+  assert.equal(swapped.document, b.document);
+  assert.equal(swapped.signature, a.signature);
+  assert.equal(swapped.credential, a.credential);
+  assert.notEqual(collision.credential, a.credential);
+  for (const field of ['certificate', 'statusEvidence',
+    'deviceSigned', 'sessionTranscript']) {
+    assert.equal(swapped[field], a[field]);
+    assert.equal(collision[field], a[field]);
+  }
   for (const item of [a, collision]) {
     const credential = decode(bytes(item.credential));
     const auth = get(credential, 'issuerAuth');
@@ -69,24 +95,32 @@ test('original issuer, status, document and holder signatures verify independent
     assert(verify(null, encode(['Signature1', auth[0], Buffer.alloc(0), auth[2]]),
       leaf.publicKey, auth[3]));
   }
-  const parts = a.statusEvidence.split('.');
-  assert.equal(parts.length, 3);
-  assert(verify(null, Buffer.from(`${parts[0]}.${parts[1]}`),
-    leaf.publicKey, Buffer.from(parts[2], 'base64url')));
+  assert(statusMath(a));
+  assert(statusMath(collision));
   assert(documentMath(a, documentKey));
   assert(documentMath(b, documentKey));
+  assert(documentMath({ ...swapped, document: a.document }, documentKey));
   assert(!documentMath(swapped, documentKey));
   assert(documentMath(collision, holderKey));
-  const device = decode(bytes(a.deviceSigned));
-  const proof = get(get(device, 'deviceAuth'), 'deviceSignature');
-  const payload = encode(embedded(['DeviceAuthentication',
-    decode(bytes(a.sessionTranscript)), SIGNING_DOCTYPE,
-    get(device, 'nameSpaces')]));
-  assert(verify(null, encode(['Signature1', proof[0], Buffer.alloc(0), payload]),
-    holderKey, proof[3]));
+  assert(holderMath(a));
+  assert(holderMath(collision));
   const collisionCredential = decode(bytes(collision.credential));
   const collisionAuth = get(collisionCredential, 'issuerAuth');
   assert(!collisionAuth[3].equals(get(decode(bytes(a.credential)), 'issuerAuth')[3]));
+  const collisionMSO = unembed(decode(collisionAuth[2]));
+  const signingKeyItem = get(get(collisionCredential, 'nameSpaces'), SIGNING_NAMESPACE)
+    .map(item => ({ item, data: unembed(item) }))
+    .find(({ data }) => get(data, 'elementIdentifier') === 'signing_key');
+  assert(signingKeyItem);
+  const digest = get(get(collisionMSO, 'valueDigests'), SIGNING_NAMESPACE)
+    .get(get(signingKeyItem.data, 'digestID'));
+  assert.deepEqual(digest,
+    createHash('sha256').update(encode(signingKeyItem.item)).digest());
+  assert.deepEqual(get(signingKeyItem.data, 'elementValue'),
+    bytes(corpus.base.holderPublicKeyDER));
+  const msoDeviceKey = get(get(collisionMSO, 'deviceKeyInfo'), 'deviceKey');
+  assert.deepEqual(msoDeviceKey.get(-1),
+    Buffer.from(holderKey.export({ format: 'jwk' }).pub, 'base64url'));
 });
 
 for (const item of cases) test('signed holder-document relation: ' + item.id, () => {
