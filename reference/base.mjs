@@ -80,8 +80,12 @@ function certificateDetails(bytes) {
   return { certificate, publicKey: certificate.publicKey, notBefore: certificate.validFromDate.getTime() / 1000, notAfter: certificate.validToDate.getTime() / 1000 };
 }
 function verifyPqcCertificatePath(chain, trustAnchorCertificate, at) {
-  requireThat(Buffer.isBuffer(trustAnchorCertificate), 'MDOC_PQC_TRUST_ANCHOR_MISSING', 'INDETERMINATE');
-  const root = certificateDetails(trustAnchorCertificate).certificate;
+  requireThat(Buffer.isBuffer(trustAnchorCertificate) || types.isUint8Array(trustAnchorCertificate),
+    'MDOC_PQC_TRUST_ANCHOR_MISSING', 'INDETERMINATE');
+  let anchor;
+  try { anchor = nativeUint8Copy(trustAnchorCertificate); }
+  catch { requireThat(false, 'MDOC_CERTIFICATE'); }
+  const root = certificateDetails(anchor).certificate;
   requireThat(root.publicKey.asymmetricKeyType === 'ml-dsa-65' && root.ca && root.subject === root.issuer &&
     root.verify(root.publicKey) && root.validFromDate.getTime() / 1000 <= at &&
     at < root.validToDate.getTime() / 1000, 'MDOC_PQC_TRUST_PATH');
