@@ -38,7 +38,9 @@ export function issueLegacyIssuerSigned({ namespaces, holderJWK, certificate, pr
   const tbs = encode(['Signature1', protectedBytes, Buffer.alloc(0), payload]);
   const signature = algorithm === -7 ? es256(privateKey, tbs) : sign(null, tbs, privateKey);
   const credential = encode({ nameSpaces, issuerAuth: [protectedBytes, new Map([[33, certificate]]), payload, signature] });
-  verifyIssuerSigned(credential, { issuerKey, certificate, docType, at: validFrom });
+  // Structural and validity self-check of the fixture, without the S2 deadline.
+  verifyIssuerSigned(credential, { issuerKey, certificate, docType, at: validFrom,
+    classicalException: 'ISO-18013-IDENTITY' });
   return credential;
 }
 

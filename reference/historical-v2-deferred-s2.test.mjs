@@ -68,6 +68,7 @@ function composeAtKnowledge(result, input, entry) {
       const fact = factsByRole.get(role);
       assert.equal(fact.algorithm, 'ecdsa-p256');
       assert.equal(fact.deadline, entry.deadline);
+      assert.equal(fact.tier, 'A');
       assert.equal(fact.signatureHash, sha256(original[fact.role]));
       if (fact.role !== 'DOCUMENT_SIGNATURE')
         assert.equal(fact.certificateHash, sha256(certificate));

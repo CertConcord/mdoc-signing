@@ -1,27 +1,19 @@
-import { createHash, generateKeyPairSync, sign, X509Certificate } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { SIGNING_DOCTYPE, SIGNING_NAMESPACE } from '../reference/base.mjs';
 import { issueFixtureIssuerSigned as issueIssuerSigned, prepareFixtureHolderAuthentication as prepareHolderAuthentication } from './legacy-classical.mjs';
+import { syntheticEs256Certificate } from './legacy-certificate.mjs';
 
 // A one-time synthetic fixture builder. Only public credential and proof bytes
 // are committed; generated issuer and holder private keys stay transient.
-const temporary = mkdtempSync(join(tmpdir(), 'mdoc-legacy-selector-'));
-try {
+{
   const issuer = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const holder = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  writeFileSync(join(temporary, 'issuer.key'), issuer.privateKey.export({ format: 'pem', type: 'pkcs8' }));
-  execFileSync(process.env.OPENSSL_BIN ?? 'openssl', [
-    'req', '-new', '-x509', '-key', 'issuer.key', '-subj', '/CN=Synthetic historical mdoc issuer',
-    '-days', '3', '-sha256', '-addext', 'basicConstraints=critical,CA:FALSE',
-    '-addext', 'keyUsage=critical,digitalSignature',
-    '-addext', 'extendedKeyUsage=critical,1.0.18013.5.1.2',
-    '-out', 'issuer.pem',
-  ], { cwd: temporary, stdio: ['ignore', 'pipe', 'pipe'] });
-  const certificate = new X509Certificate(readFileSync(join(temporary, 'issuer.pem'))).raw;
-  const at = Math.floor(Date.now() / 1000);
+  // Fixed generation time of the saved vector, before the tier A classical deadline.
+  const at = 1795749987;
+  const issuerName = 'Synthetic historical mdoc issuer';
+  const certificate = syntheticEs256Certificate({ subjectKey: issuer.publicKey, signerKey: issuer.privateKey,
+    subject: issuerName, issuer: issuerName, serial: 1, notBefore: at - 60, notAfter: at + 3 * 86400, ca: false });
   const profileID = 'MDOC-SIGNING-PERSON-DEVICE-v2';
   const holderSpki = holder.publicKey.export({ format: 'der', type: 'spki' });
   const claims = {
@@ -86,6 +78,4 @@ try {
   };
   writeFileSync(new URL('../vectors/legacy-classical-selection.json', import.meta.url),
     JSON.stringify(vector, null, 2) + '\n');
-} finally {
-  rmSync(temporary, { recursive: true, force: true });
 }

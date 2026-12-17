@@ -7,9 +7,11 @@ import { evaluateSignedDocument, inspectIssuerSigned, issueIssuerSigned, prepare
 import { decode, get } from './cbor.mjs';
 import { evaluatePresentedSignedDocument, prepareHolderAuthentication,
   verifyHolderAuthentication } from './holder-auth.mjs';
-import { CLASSICAL_ALGORITHMS, CLASSICAL_COVERAGE_DECISION, CLASSICAL_DEADLINE_CONFIG, CLASSICAL_DEADLINE_DEFAULT,
-  CLASSICAL_DEADLINE_NO_POE, requireClassicalCoverage, selectClassicalCoverage,
-  selectClassicalDeadlines } from './classical-deadline.mjs';
+import * as classicalDeadline from './classical-deadline.mjs';
+import { CLASSICAL_ALGORITHMS, CLASSICAL_COVERAGE_DECISION, CLASSICAL_DEADLINE_CONFIG, CLASSICAL_DEADLINE_NO_POE,
+  CLASSICAL_LIVE_EXCEPTIONS, CLASSICAL_TIER_DEADLINES, CLASSICAL_TIERS, classicalDefaultDeadline, classicalTier,
+  requireClassicalCoverage, selectClassicalCoverage, selectClassicalDeadlines,
+  selectClassicalException } from './classical-deadline.mjs';
 import { verifyPqStatusToken } from './pq-status-token.mjs';
 
 const json = name => JSON.parse(readFileSync(new URL('../vectors/' + name, import.meta.url)));
@@ -40,15 +42,33 @@ function evaluateHistorical(entry, extra = {}) {
 const issuerSignature = entry => get(decode(bytes(entry.credential)), 'issuerAuth')[3];
 const cover = (bound, calls = []) => input => { calls.push(input); return { coverUpperBound: bound }; };
 
-test('deadline table defaults every classical algorithm to 2027-03-15T00:00:00Z', () => {
-  assert.equal(CLASSICAL_DEADLINE_DEFAULT, Date.UTC(2027, 2, 15) / 1000);
+const TIER_A = Date.UTC(2026, 11, 2) / 1000, TIER_B = Date.UTC(2027, 2, 15) / 1000;
+
+test('frozen tier table defaults tier A to 2026-12-02 and tier B to 2027-03-15', () => {
+  assert.equal(classicalDeadline.CLASSICAL_DEADLINE_DEFAULT, undefined);
+  assert.deepEqual(CLASSICAL_TIER_DEADLINES, { A: TIER_A, B: TIER_B });
+  assert.deepEqual(CLASSICAL_TIERS, { A: ['ed25519', 'ecdsa-p256'], B: ['ecdsa-p384', 'ecdsa-p521', 'rsa'] });
+  for (const value of [CLASSICAL_TIERS, CLASSICAL_TIERS.A, CLASSICAL_TIERS.B, CLASSICAL_TIER_DEADLINES,
+    CLASSICAL_LIVE_EXCEPTIONS]) assert(Object.isFrozen(value));
   assert.deepEqual(CLASSICAL_ALGORITHMS, ['ed25519', 'ecdsa-p256', 'ecdsa-p384', 'ecdsa-p521', 'rsa']);
-  assert.deepEqual({ ...selectClassicalDeadlines(undefined) },
-    Object.fromEntries(CLASSICAL_ALGORITHMS.map(name => [name, CLASSICAL_DEADLINE_DEFAULT])));
-  const earlier = selectClassicalDeadlines({ 'ecdsa-p256': 42, rsa: CLASSICAL_DEADLINE_DEFAULT + 1 });
+  assert.deepEqual([...CLASSICAL_ALGORITHMS].sort(), [...CLASSICAL_TIERS.A, ...CLASSICAL_TIERS.B].sort());
+  const expected = { ed25519: TIER_A, 'ecdsa-p256': TIER_A, 'ecdsa-p384': TIER_B, 'ecdsa-p521': TIER_B, rsa: TIER_B };
+  assert.deepEqual({ ...selectClassicalDeadlines(undefined) }, expected);
+  for (const [name, deadline] of Object.entries(expected)) {
+    assert.equal(classicalDefaultDeadline(name), deadline);
+    assert.equal(classicalTier(name), deadline === TIER_A ? 'A' : 'B');
+  }
+  for (const name of ['ed448', 'ecdsa-secp256k1', 'ES256', 'tierA', undefined])
+    assert.throws(() => classicalTier(name), { code: CLASSICAL_DEADLINE_CONFIG });
+  assert.throws(() => selectClassicalDeadlines({ tierA: 1 }), { code: CLASSICAL_DEADLINE_CONFIG });
+});
+
+test('deadline table overrides individual algorithms over the tier defaults', () => {
+  const earlier = selectClassicalDeadlines({ 'ecdsa-p256': 42, rsa: TIER_B + 1 });
   assert.equal(earlier['ecdsa-p256'], 42);
-  assert.equal(earlier.rsa, CLASSICAL_DEADLINE_DEFAULT + 1);
-  assert.equal(earlier.ed25519, CLASSICAL_DEADLINE_DEFAULT);
+  assert.equal(earlier.rsa, TIER_B + 1);
+  assert.equal(earlier.ed25519, TIER_A);
+  assert.equal(earlier['ecdsa-p384'], TIER_B);
   assert.equal(selectClassicalDeadlines(Object.assign(Object.create(null), p256(7)))['ecdsa-p256'], 7);
   assert(Object.isFrozen(earlier));
 });
@@ -183,6 +203,70 @@ test('verifyIssuerSigned gates an ES256 issuerAuth at its explicit time', () => 
   assert.equal(inspected.classicalCoverage, undefined);
 });
 
+test('the default tier A deadline applies to an ES256 issuerAuth after 2026-12-02', () => {
+  // Saved issuer-facts credential at 2027-01-15, after tier A and before tier B.
+  const saved = json('issuer-facts.json'), certificate = bytes(saved.certificate);
+  const options = { certificate, issuerKey: new X509Certificate(certificate).publicKey,
+    docType: saved.docType, at: saved.stateTime };
+  const credential = bytes(saved.cases[0].credential);
+  assert(saved.stateTime >= TIER_A && saved.stateTime < TIER_B);
+  assert.throws(() => verifyIssuerSigned(credential, options), { code: CLASSICAL_DEADLINE_NO_POE, overall: 'INDETERMINATE' });
+  assert.throws(() => verifyIssuerSigned(credential, { ...options, classicalCoverage: cover(TIER_A) }),
+    { code: CLASSICAL_DEADLINE_NO_POE, overall: 'INDETERMINATE' });
+  const calls = [];
+  const covered = verifyIssuerSigned(credential, { ...options, classicalCoverage: cover(TIER_A - 1, calls) });
+  assert.deepEqual(calls.map(input => [input.role, input.deadline]), [['ISSUER_AUTH', TIER_A]]);
+  assert.equal(covered.classicalTier, 'A');
+  assert.deepEqual(covered.classicalCoverage.map(item => [item.role, item.tier, item.deadline]),
+    [['ISSUER_AUTH', 'A', TIER_A]]);
+  assert.equal(covered.classicalException, undefined);
+});
+
+test('the ISO-18013-IDENTITY live exception skips the deadline on verifyIssuerSigned and reports tier A', () => {
+  const saved = json('issuer-facts.json'), certificate = bytes(saved.certificate);
+  const options = { certificate, issuerKey: new X509Certificate(certificate).publicKey,
+    docType: saved.docType, at: saved.stateTime };
+  const credential = bytes(saved.cases[0].credential), calls = [];
+  const live = verifyIssuerSigned(credential, { ...options, classicalException: 'ISO-18013-IDENTITY',
+    classicalDeadlines: p256(0), classicalCoverage: cover(0, calls) });
+  assert.equal(live.issuerAlgorithm, -7);
+  assert.equal(live.classicalTier, 'A');
+  assert.equal(live.classicalException, 'ISO-18013-IDENTITY');
+  assert.equal(live.classicalCoverage, undefined);
+  assert.equal(calls.length, 0);
+  // The option is configuration: an unknown name is INVALID before any evidence is read.
+  for (const classicalException of ['WEBAUTHN-EXTERNAL-AUTHENTICATOR', 'iso-18013-identity', true])
+    for (const input of [credential, Buffer.from([0xff])])
+      assert.throws(() => verifyIssuerSigned(input, { ...options, classicalException }),
+        { code: CLASSICAL_DEADLINE_CONFIG, overall: 'INVALID' });
+  // Invalid signature mathematics stay INVALID under the exception.
+  const damaged = Buffer.from(credential);
+  damaged[damaged.length - 1] ^= 1;
+  assert.throws(() => verifyIssuerSigned(damaged, { ...options, classicalException: 'ISO-18013-IDENTITY' }),
+    error => error.overall === 'INVALID');
+  // A post-quantum issuerAuth carries no classical tier.
+  const pq = json('pqc-base.json').base, pqCertificate = bytes(pq.certificate);
+  for (const extra of [{}, { classicalException: 'ISO-18013-IDENTITY' }]) {
+    const pqFacts = verifyIssuerSigned(bytes(pq.credential), { certificate: pqCertificate,
+      issuerKey: new X509Certificate(pqCertificate).publicKey, at: pq.stateTime, ...extra });
+    assert.equal(pqFacts.issuerAlgorithm, -49);
+    assert.equal(pqFacts.classicalTier, undefined);
+    assert.equal(pqFacts.classicalException, undefined);
+  }
+});
+
+test('the live exception is not honoured by holder, document or presentation entries', () => {
+  const holder = selection.holder, certificate = bytes(holder.certificate);
+  assert.throws(() => verifyHolderAuthentication(bytes(holder.deviceSigned), bytes(holder.credential), {
+    certificate, issuerKey: new X509Certificate(certificate).publicKey, at: holder.at,
+    sessionTranscript: bytes(holder.sessionTranscript), docType: holder.docType,
+    profileID: holder.profileID, allowLegacyClassical: true, classicalDeadlines: p256(holder.at),
+    classicalException: 'ISO-18013-IDENTITY' }), { code: CLASSICAL_DEADLINE_NO_POE, overall: 'INDETERMINATE' });
+  const entry = historicalCase('explicit-device-document-key');
+  assert.deepEqual(evaluateHistorical(entry, { classicalDeadlines: p256(entry.stateTime),
+    classicalException: 'ISO-18013-IDENTITY' }), noPoe);
+});
+
 test('a v2 ES256 document signature needs its own coverage', () => {
   const entry = historicalCase('explicit-device-document-key'), deadline = entry.stateTime, calls = [];
   const covered = evaluateHistorical(entry, { classicalDeadlines: p256(deadline), classicalCoverage: cover(deadline - 1, calls) });
@@ -245,12 +329,29 @@ test('the v3 ML-DSA path ignores valid deadlines and still rejects invalid table
   assert.deepEqual(evaluate({ classicalCoverage: {} }), badConfig);
 });
 
-test('requireClassicalCoverage applies the default ecdsa-p256 deadline', () => {
+test('requireClassicalCoverage applies each tier default deadline', () => {
   const signature = Buffer.alloc(64, 7);
-  const base = { at: CLASSICAL_DEADLINE_DEFAULT - 1, algorithm: 'ecdsa-p256', role: 'ISSUER_AUTH', signature };
-  assert.equal(requireClassicalCoverage(base), undefined);
-  assert.throws(() => requireClassicalCoverage({ ...base, at: CLASSICAL_DEADLINE_DEFAULT }),
-    { code: CLASSICAL_DEADLINE_NO_POE, overall: 'INDETERMINATE' });
+  for (const [algorithm, deadline, tier] of [['ecdsa-p256', TIER_A, 'A'], ['ed25519', TIER_A, 'A'],
+    ['ecdsa-p384', TIER_B, 'B'], ['rsa', TIER_B, 'B']]) {
+    const base = { at: deadline - 1, algorithm, role: 'ISSUER_AUTH', signature };
+    assert.equal(requireClassicalCoverage(base), undefined);
+    assert.throws(() => requireClassicalCoverage({ ...base, at: deadline }),
+      { code: CLASSICAL_DEADLINE_NO_POE, overall: 'INDETERMINATE' });
+    const calls = [];
+    const covered = requireClassicalCoverage({ ...base, at: deadline, coverage: cover(deadline - 1, calls) });
+    assert.deepEqual(Object.keys(calls[0]).sort(), ['algorithm', 'deadline', 'role', 'signatureHash']);
+    assert.equal(covered.tier, tier);
+    assert.equal(covered.deadline, deadline);
+  }
+});
+
+test('the live-use exception list is closed to ISO-18013-IDENTITY', () => {
+  assert.deepEqual(CLASSICAL_LIVE_EXCEPTIONS, ['ISO-18013-IDENTITY']);
+  assert.equal(selectClassicalException(undefined), undefined);
+  assert.equal(selectClassicalException('ISO-18013-IDENTITY'), 'ISO-18013-IDENTITY');
+  for (const value of ['iso-18013-identity', 'WEBAUTHN-EXTERNAL-AUTHENTICATOR', 'ACME-TLS-ACQUISITION',
+    'OPENID-TRANSPORT', '', null, true, ['ISO-18013-IDENTITY'], { name: 'ISO-18013-IDENTITY' }])
+    assert.throws(() => selectClassicalException(value), { code: CLASSICAL_DEADLINE_CONFIG, overall: 'INVALID' });
 });
 
 test('signing entry points refuse ES256 and P-256 keys', () => {

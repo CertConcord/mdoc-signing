@@ -1,35 +1,29 @@
-import { createHash, generateKeyPairSync, sign, X509Certificate } from 'node:crypto';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { SIGNING_NAMESPACE } from '../reference/base.mjs';
 import { encode, decode, get, embedded, unembed, Tag } from '../reference/cbor.mjs';
 import { issueFixtureIssuerSigned as issueIssuerSigned, prepareFixtureDocumentSignature as prepareDocumentSignature } from './legacy-classical.mjs';
+import { syntheticEs256Certificate } from './legacy-certificate.mjs';
 
-// Generates synthetic fixtures through Node crypto and OpenSSL. No private key
+// Generates synthetic fixtures through Node crypto. No private key
 // is published, and tests consume only the committed serialized public vectors.
-const temporary = mkdtempSync(join(tmpdir(), 'mdoc-signing-vectors-'));
-const openssl = process.env.OPENSSL_BIN ?? 'openssl';
-const run = args => execFileSync(openssl, args, { cwd: temporary, stdio: ['ignore', 'pipe', 'pipe'] });
 const ec = () => generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 const sha512 = bytes => createHash('sha512').update(bytes).digest();
 const publicBytes = key => key.export({ format: 'der', type: 'spki' });
 // The committed corpus is the historical v2 profile family; v3 vectors live in pqc-*.json.
 const LEGACY_PQ_PROFILE = 'MDOC-SIGNING-PERSON-PQ-v2';
-try {
+{
   const root = ec(), issuer = ec(), holder = ec(), documentKey = generateKeyPairSync('ml-dsa-65');
-  for (const [name, pair] of [['root', root], ['issuer', issuer]]) writeFileSync(join(temporary, name + '.key'), pair.privateKey.export({ format: 'pem', type: 'pkcs8' }));
-  run(['req', '-new', '-x509', '-key', 'root.key', '-subj', '/CN=Synthetic mdoc IACA', '-days', '3', '-sha256', '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign', '-out', 'root.pem']);
-  writeFileSync(join(temporary, 'issuer.ext'), 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,1.0.18013.5.1.2\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\n');
-  for (const [name, serial] of [['issuer', '2'], ['alternative', '3']]) {
-    run(['req', '-new', '-key', 'issuer.key', '-subj', '/CN=Synthetic mdoc ' + name, '-out', name + '.csr']);
-    run(['x509', '-req', '-in', name + '.csr', '-CA', 'root.pem', '-CAkey', 'root.key', '-set_serial', serial, '-days', '2', '-sha256', '-extfile', 'issuer.ext', '-outform', 'DER', '-out', name + '.der']);
-  }
-  const certificate = readFileSync(join(temporary, 'issuer.der')), alternative = readFileSync(join(temporary, 'alternative.der'));
-  const rootCertificate = new X509Certificate(readFileSync(join(temporary, 'root.pem'))).raw;
-  const at = Math.floor(Date.now() / 1000), statusURI = 'https://issuer.example/status/1';
+  // Fixed generation time of the saved vector, before the tier A classical deadline.
+  const at = 1791389849, statusURI = 'https://issuer.example/status/1';
+  const rootName = 'Synthetic mdoc IACA';
+  const rootCertificate = syntheticEs256Certificate({ subjectKey: root.publicKey, signerKey: root.privateKey,
+    subject: rootName, issuer: rootName, serial: 1, notBefore: at - 60, notAfter: at + 3 * 86400, ca: true });
+  const [certificate, alternative] = [['issuer', 2], ['alternative', 3]].map(([name, serial]) =>
+    syntheticEs256Certificate({ subjectKey: issuer.publicKey, signerKey: root.privateKey,
+      subject: 'Synthetic mdoc ' + name, issuer: rootName, serial, notBefore: at - 60, notAfter: at + 2 * 86400,
+      ca: false }));
   const baseClaims = {
     subject_id: Buffer.alloc(32, 1), credential_id: Buffer.alloc(32, 2), issuer: 'https://issuer.example/',
     signing_key: publicBytes(documentKey.publicKey), signing_key_id: sha512(publicBytes(documentKey.publicKey)),
@@ -122,8 +116,4 @@ try {
   add('presentation-reinterpreted-as-signature', { signature: encode([presentationHeaders, new Map(), null, presentationSignature]).toString('hex') }, 'INVALID', 'MDOC_DOCUMENT_ALGORITHM_MISMATCH');
   const result = { schemaVersion: 1, profile: 'mdoc-signing-draft-02', trust: { rootCertificate: rootCertificate.toString('hex'), issuer: baseClaims.issuer, statusURI }, cases };
   writeFileSync(new URL('../vectors/base.json', import.meta.url), JSON.stringify(result, null, 2) + '\n');
-} finally {
-  const resolved = realpathSync(temporary), parent = realpathSync(tmpdir()) + sep;
-  if (!resolved.startsWith(parent) || !resolved.split(sep).at(-1).startsWith('mdoc-signing-vectors-')) throw new Error('Unexpected temporary path');
-  rmSync(resolved, { recursive: true, force: true });
 }

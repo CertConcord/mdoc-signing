@@ -16,13 +16,20 @@ for (const vector of vectors.cases) test('serialized issuer result: ' + vector.i
   // of a different declared algorithm or of unknown critical semantics.
   assert.equal(verify('sha256', encode(['Signature1', auth[0], Buffer.alloc(0), auth[2]]),
     { key: issuerKey, dsaEncoding: 'ieee-p1363' }, auth[3]), vector.es256Math);
-  const options = { certificate, issuerKey, docType: vectors.docType, at: vectors.stateTime,
+  // stateTime 1800000000 is after the tier A deadline: the saved VALID results hold for the
+  // named ISO 18013 identity live-use exception, and the default path needs coverage.
+  const preserved = { certificate, issuerKey, docType: vectors.docType, at: vectors.stateTime,
     allowPartial: false };
+  const options = { ...preserved, classicalException: 'ISO-18013-IDENTITY' };
   if (vector.expected.overall === 'VALID') {
     const result = verifyIssuerSigned(credential, options);
     assert.deepEqual(result.credential, credential);
     assert.equal(result.claims.get(vectors.docType).get('family_name'), 'Fixture');
     assert.equal(result.certificateBound, true);
+    assert.equal(result.classicalTier, 'A');
+    assert.equal(result.classicalException, 'ISO-18013-IDENTITY');
+    assert.throws(() => verifyIssuerSigned(credential, preserved),
+      { overall: 'INDETERMINATE', code: 'MDOC_CLASSICAL_DEADLINE_NO_POE' });
   } else {
     assert.throws(() => verifyIssuerSigned(credential, options), (error) => {
       assert(error instanceof MdocValidationError);
