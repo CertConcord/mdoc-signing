@@ -360,7 +360,8 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
   const status = claims.get('status');
   fields(status, ['status_list']);
   const reference = status.get('status_list');
-  fields(reference, ['uri', 'idx']);
+  // Token Status List draft 22 section 6.3: StatusListInfo must contain at least uri and idx.
+  requireThat(reference instanceof Map && reference.has('uri') && reference.has('idx'), 'MDOC_FIELDS');
   const referenceURI = reference.get('uri');
   let uri;
   try { uri = new URL(referenceURI); } catch { requireThat(false, 'MDOC_STATUS_REFERENCE'); }
