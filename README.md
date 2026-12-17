@@ -2,7 +2,7 @@
 
 Issuer-certified document keys and signing purposes carried by mdoc credentials, with distinct issuer authentication, holder authentication and document signatures.
 
-**Draft 03. Experimental PQ mdoc extension; no ISO algorithm-suite conformance, stable release or upstream adoption is claimed.**
+**Draft 04. Experimental PQ mdoc extension; no ISO algorithm-suite conformance, stable release or upstream adoption is claimed.**
 
 [Draft](draft.md) defines the technical scope and limits. [Sources](sources.json) pins the upstream documents. [Cases](cases.json) identifies the positive and negative evaluation cases.
 
@@ -15,6 +15,8 @@ The base reference owns CBOR, ML-DSA issuerAuth/MSO and certificate-path checks,
 The public document evaluator expects its configured issuer key to be a genuine native public Node.js `KeyObject` supplied by a trusted configuration adapter. Its key comparison checks consistency with the selected certificate; it cannot authenticate the JavaScript object's provenance or confer signing CA authority. See the [authorization interface](draft.md#5-authorization-and-status-interfaces) for the caller contract.
 
 [Signed status-list validity vectors](vectors/pq-status-validity-priority.json) exercise a one-bit selected list, an unselected two-bit list, invalid zlib and an out-of-range index at current time and at separate `ttl` and `exp` cutoffs. A valid list becomes `STALE` at either cutoff; an invalid list remains `INVALID`. Each saved JWT is checked through the selected-token helper and the complete document and presentation entries. [Token Status List draft 21 §4.2](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-status-list-21#section-4.2) defines the public bit widths; the one-bit and failure-order rules here are experimental profile selections.
+
+[StatusListInfo vectors](vectors/pqc-status-list-info.json) follow Token Status List draft 22: a signed `status_list` with one additional field is valid through the credential, document and presentation entries, and a missing `uri` or `idx` is `INVALID` with `MDOC_FIELDS` before any issuer or status callback.
 
 [Complete PQ presentation vectors](vectors/pqc-presented-document.json) combine fixed, originally signed document and holder proofs with a selected `MISSING` status result. The document bytes can change while their detached signature bytes remain fixed; a separate case changes the holder's DeviceSignature bytes. Under this experimental v3 profile, only an independently confirmed document or holder signature failure precedes the selected missing-status result. Issuer authorization remains ahead of these proof checks.
 
