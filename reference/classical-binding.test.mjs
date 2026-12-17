@@ -188,7 +188,8 @@ test('a malformed P-256 device key stays INVALID', () => {
 
 test('the synthetic issuer certificate is the pinned ES256 issuer', () => {
   assert.equal(issuer.publicKey.asymmetricKeyDetails.namedCurve, 'prime256v1');
-  const facts = standalone(credentialFor({ issuer, certificate: issuerCertificate, deviceKey: p256Device }));
+  const facts = standalone(credentialFor({ issuer, certificate: issuerCertificate, deviceKey: p256Device }),
+    { classicalException: 'ISO-18013-IDENTITY' });
   assert.equal(facts.issuerAlgorithm, -7);
   assert.equal(facts.certificateBound, true);
 });

@@ -8,6 +8,8 @@ import { decode, encode, get } from './cbor.mjs';
 const vectors = JSON.parse(readFileSync(new URL('../vectors/issuer-facts.json', import.meta.url)));
 const certificate = Buffer.from(vectors.certificate, 'hex'), cert = new X509Certificate(certificate);
 const options = { certificate, issuerKey: cert.publicKey, docType: vectors.docType };
+// stateTime is after the tier A deadline; full verification uses the named live-use exception.
+const live = { ...options, classicalException: 'ISO-18013-IDENTITY' };
 const original = Buffer.from(vectors.cases[0].credential, 'hex');
 
 test('issuer facts API is available without weakening the full verification API', () => {
@@ -21,7 +23,8 @@ for (const vector of vectors.cases) test('serialized issuer facts: ' + vector.id
     { key: cert.publicKey, dsaEncoding: 'ieee-p1363' }, auth[3]), vector.es256Math);
   if (vector.expected.outcome === 'RETURNED') {
     const facts = base.inspectIssuerSigned(credential, options);
-    const full = base.verifyIssuerSigned(credential, { ...options, at: vectors.stateTime });
+    const full = base.verifyIssuerSigned(credential, { ...live, at: vectors.stateTime });
+    assert.equal(full.classicalTier, 'A');
     assert.deepEqual(facts.credential, credential);
     assert.deepEqual(facts.mso, full.mso);
     assert.deepEqual(facts.claims, full.claims);
@@ -32,7 +35,7 @@ for (const vector of vectors.cases) test('serialized issuer facts: ' + vector.id
     assert.equal(Object.hasOwn(facts, 'status'), false);
   } else for (const invoke of [
     () => base.inspectIssuerSigned(credential, options),
-    () => base.verifyIssuerSigned(credential, { ...options, at: vectors.stateTime }),
+    () => base.verifyIssuerSigned(credential, { ...live, at: vectors.stateTime }),
   ]) assert.throws(invoke, { overall: vector.expected.overall, code: vector.expected.reason });
 });
 
@@ -42,7 +45,7 @@ for (const [name, at, code] of [
   ['before credential', vectors.stateTime - 11, 'MDOC_EXPIRED'],
   ['at credential end', vectors.stateTime + 300, 'MDOC_EXPIRED'],
 ]) test('issuer facts do not admit external time: ' + name, () => {
-  assert.throws(() => base.verifyIssuerSigned(original, { ...options, at }), { code });
+  assert.throws(() => base.verifyIssuerSigned(original, { ...live, at }), { code });
   const facts = base.inspectIssuerSigned(original, { ...options, get at() { throw Error('No external time in facts'); } });
   assert.deepEqual(facts.credential, original);
   assert.equal(Object.hasOwn(facts, 'overall'), false);
@@ -50,9 +53,9 @@ for (const [name, at, code] of [
 
 test('full issuer verification still requires explicit integer state time', () => {
   for (const at of [undefined, null, false, '1800000000', -1])
-    assert.throws(() => base.verifyIssuerSigned(original, { ...options, at }), { code: 'MDOC_STATE_TIME' });
+    assert.throws(() => base.verifyIssuerSigned(original, { ...live, at }), { code: 'MDOC_STATE_TIME' });
   for (const at of [vectors.stateTime - 10, vectors.stateTime + 299])
-    assert.deepEqual(base.verifyIssuerSigned(original, { ...options, at }).credential, original);
+    assert.deepEqual(base.verifyIssuerSigned(original, { ...live, at }).credential, original);
 });
 
 const typed = JSON.parse(readFileSync(new URL('../vectors/classification.json', import.meta.url)));
