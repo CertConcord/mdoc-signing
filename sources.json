@@ -34,6 +34,22 @@
       "license": "IETF Trust"
     },
     {
+      "id": "rfc8392",
+      "url": "https://www.rfc-editor.org/rfc/rfc8392.txt",
+      "sha256": "9021ff7c4d274cf34873fe4f4fb17c4fe323247dd0f96bfcab54909bfcdc5f13",
+      "bytes": 46316,
+      "retrievedAt": "2026-12-23",
+      "license": "IETF Trust"
+    },
+    {
+      "id": "rfc9596",
+      "url": "https://www.rfc-editor.org/rfc/rfc9596.txt",
+      "sha256": "4beb37fe8cb3eec78cec2445c65dcf2db4866ba99a72e7b1e54e23e5bfa69b5e",
+      "bytes": 9840,
+      "retrievedAt": "2026-12-23",
+      "license": "IETF Trust"
+    },
+    {
       "id": "rfc8949",
       "url": "https://www.rfc-editor.org/rfc/rfc8949.txt",
       "sha256": "f1164a5b31a39350ad46abe29b83575eb933ca6c45366989c118b6b1058a214a",

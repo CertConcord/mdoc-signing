@@ -1,0 +1,30 @@
+# Changes
+
+Each section describes one public snapshot, newest first, and lists what a consumer sees.
+
+## Draft 01 snapshot: CWT status list tokens
+
+- The edition is draft 01, and the reviewed Token Status List text is still draft 22.
+- `verifyPqStatusCwt` in `reference/pq-status-cwt.mjs` is a new entry for ML-DSA-65 status list tokens in CWT form; to accept them, call it from `resolveStatus` instead of `verifyPqStatusToken`.
+- `verifyPqStatusCwt` accepts only the CBOR forms listed in section 5 of the draft, so a token with a floating-point or otherwise tagged claim is `INVALID`.
+- `verifyPqStatusToken` keeps its interface and results; a consumer that copies the modules must now also copy `reference/pq-status-list.mjs`.
+
+## Draft 00 snapshot: certificate path policy cases
+
+- No result or interface changed; an issuer policy must itself refuse a document leaf whose extendedKeyUsage is absent or unsuitable, because the component leaves that decision to `authorizeIssuer`.
+
+## Draft 00 snapshot
+
+These changes are relative to the first revision of draft 04, the last earlier edition.
+
+- The edition label restarts at draft 00, and the package version is 0.0.0-draft.1.
+- The default classical deadline for Ed25519 and ECDSA P-256 is now 2026-12-02T00:00:00Z; P-384, P-521 and RSA keep 2027-03-15T00:00:00Z.
+- `verifyIssuerSigned` accepts `classicalException: 'ISO-18013-IDENTITY'` for live identity use, and ES256 results name their `tier` or `classicalTier`.
+- The complete v2 entries compare classical deadlines with `knowledgeTime` instead of `stateTime`.
+- An unprocessed critical extension in a v3 certificate path is `UNSUPPORTED` with `MDOC_CERTIFICATE_CRITICAL_EXTENSION_UNSUPPORTED`.
+- A v3 certificate whose basicConstraints or keyUsage does not fit its role, including a keyUsage that RFC 9881 forbids for ML-DSA, is `INVALID` with `MDOC_PQC_TRUST_PATH`.
+- The complete v3 entries refuse an `x5chain` array that holds one certificate with `MDOC_CERTIFICATE_CHAIN`; encode a single certificate as a byte string.
+- An `x5t` with a hash algorithm other than SHA-256 is `UNSUPPORTED` with `MDOC_CERTIFICATE_THUMBPRINT_UNSUPPORTED` instead of `INVALID`.
+- Well-formed MSO extension members, including `keyAuthorizations` and `keyInfo`, are `UNSUPPORTED` with `MDOC_MSO_EXTENSION_UNSUPPORTED` instead of `INVALID`.
+- A `digestID` of 2^31 or more is `INVALID` with `MDOC_DIGEST_TABLE`.
+- An unknown text member in an issuer-signed item is `UNSUPPORTED` with `MDOC_ISSUER_ITEM_EXTENSION_UNSUPPORTED` instead of `INVALID`.

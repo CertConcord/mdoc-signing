@@ -42,6 +42,7 @@ const registry = new Map([
   ['build-pqc-vectors.mjs', ['pqc-base.json']],
   ['build-pq-status-token.mjs', ['pq-status-token.json', 'pq-status-zlib.json',
     'pq-status-nbf-exp.json']],
+  ['build-pq-status-cwt.mjs', ['pq-status-cwt.json']],
   ['build-pq-status-leaf-iat.mjs', ['pq-status-leaf-iat.json']],
   ['build-pq-status-validity-priority.mjs', ['pq-status-validity-priority.json']],
   // Historical v2 corpora: classical signatures come from tools/legacy-classical.mjs.
@@ -86,6 +87,7 @@ const replay = new Map([
   ['build-pqc-status-list-info.mjs', 'pqc-status-list-info.test.mjs'],
   ['build-pqc-status-uri-forms.mjs', 'pqc-status-uri-forms.test.mjs'],
   ['build-pqc-vectors.mjs', 'pqc-profile.test.mjs'],
+  ['build-pq-status-cwt.mjs', 'pq-status-cwt.test.mjs'],
   ['build-pq-status-leaf-iat.mjs', 'pq-status-leaf-iat.test.mjs'],
   ['build-vectors.mjs', 'base.test.mjs'],
   ['build-holder-vectors.mjs', 'holder-auth.test.mjs'],
