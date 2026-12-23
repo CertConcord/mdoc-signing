@@ -931,6 +931,30 @@
       "scope": "An external status leaf whose keyUsage omits digitalSignature makes the status evidence invalid."
     },
     {
+      "id": "pqc-path-policy-leaf-without-extended-key-usage",
+      "overall": "VALID",
+      "vector": "vectors/pqc-certificate-path-policy.json",
+      "scope": "A document leaf without extendedKeyUsage passes the component checks. VALID here depends on the issuer policy accepting the leaf."
+    },
+    {
+      "id": "pqc-path-policy-leaf-critical-server-auth",
+      "overall": "VALID",
+      "vector": "vectors/pqc-certificate-path-policy.json",
+      "scope": "A document leaf whose critical extendedKeyUsage lists only serverAuth passes the component checks, which do not judge its purpose. VALID here means only that the issuer policy accepted the leaf."
+    },
+    {
+      "id": "pqc-path-policy-intermediate-unrecognized-noncritical",
+      "overall": "VALID",
+      "vector": "vectors/pqc-certificate-path-policy.json",
+      "scope": "An unrecognized non-critical extension on the intermediate CA is ignored."
+    },
+    {
+      "id": "pqc-path-policy-two-intermediates-without-path-length",
+      "overall": "VALID",
+      "vector": "vectors/pqc-certificate-path-policy.json",
+      "scope": "Two intermediate CAs without pathLenConstraint form an accepted path; an absent constraint sets no limit."
+    },
+    {
       "id": "pqc-key-usage-control",
       "overall": "VALID",
       "vector": "vectors/pqc-certificate-key-usage.json",

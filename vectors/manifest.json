@@ -56,6 +56,7 @@
     "vectors/historical-v2-deferred-s2.json": "3154a75b5291b74764c2311e23286bcd97eb3dc951d4af3b36d43adb983b0c96",
     "vectors/pqc-certificate-extensions.json": "ac1eb542d52b710cf4788e92ee90599e6e26720c2624a640ed62a70e002ece58",
     "vectors/pqc-certificate-key-usage.json": "d45e53deae744cbe56691b4912c3198dc320f1115244700b3b14ebebbde24bb4",
+    "vectors/pqc-certificate-path-policy.json": "0131ba29856b7e9b7c13c9f9ff4a6b83889b87dbe7d4c35319a7bf9235a4c6bb",
     "vectors/pqc-issuer-certificate-headers.json": "48a948a308462269c9f018ecdb5a2122f0009eb1cfbaea66f480c7cf2178c4fc",
     "vectors/pqc-issuer-items.json": "629c58e04f0f2f77bd043d846bb38526a6f9fbd8a8476e01a8bef6980a2a9a5f",
     "vectors/pqc-mso-extensions.json": "4aa7017f52725f3cf2fe1d48d039da70e26c3c5a4f13c994c443992474990016",
