@@ -8,10 +8,11 @@ import { classicalTier, requireClassicalCoverage, selectClassicalException,
   selectClassicalOptions } from './classical-deadline.mjs';
 import { verifyLegacyStatusToken } from './legacy-status-token.mjs';
 import { certificateRolesHold, hasUnsupportedCriticalExtension } from './certificate-extensions.mjs';
+import { BASE_PROFILE, PQ87_PROFILE, selectPqProfile } from './profiles.mjs';
 
 export const SIGNING_DOCTYPE = 'org.certconcord.signer.1';
 export const SIGNING_NAMESPACE = SIGNING_DOCTYPE;
-export const BASE_PROFILE = 'MDOC-SIGNING-PERSON-PQ-v3';
+export { BASE_PROFILE, PQ87_PROFILE };
 const legacyProfiles = new Set(['MDOC-SIGNING-PERSON-PQ-v2', 'MDOC-SIGNING-PERSON-DEVICE-v2',
   'MDOC-SIGNING-PERSON-ASSOCIATED-v2']);
 export const isLegacyClassicalProfile = profileID => legacyProfiles.has(profileID);
@@ -167,21 +168,21 @@ function certificateDetails(bytes) {
   requireThat(same(certificate.raw, bytes), 'MDOC_CERTIFICATE_ENCODING');
   return { certificate, publicKey: certificate.publicKey, notBefore: certificate.validFromDate.getTime() / 1000, notAfter: certificate.validToDate.getTime() / 1000 };
 }
-function verifyPqcCertificatePath(chain, trustAnchorCertificate, at) {
+function verifyPqcCertificatePath(chain, trustAnchorCertificate, at, keyType) {
   requireThat(Buffer.isBuffer(trustAnchorCertificate) || types.isUint8Array(trustAnchorCertificate),
     'MDOC_PQC_TRUST_ANCHOR_MISSING', 'INDETERMINATE');
   let anchor;
   try { anchor = nativeUint8Copy(trustAnchorCertificate); }
   catch { requireThat(false, 'MDOC_CERTIFICATE'); }
   const root = certificateDetails(anchor).certificate;
-  requireThat(root.publicKey.asymmetricKeyType === 'ml-dsa-65' && root.ca && root.subject === root.issuer &&
+  requireThat(root.publicKey.asymmetricKeyType === keyType && root.ca && root.subject === root.issuer &&
     root.verify(root.publicKey) && root.validFromDate.getTime() / 1000 <= at &&
     at < root.validToDate.getTime() / 1000, 'MDOC_PQC_TRUST_PATH');
   const certificates = chain.map(bytes => certificateDetails(bytes).certificate);
   for (let i = 0; i < certificates.length; i++) {
     const child = certificates[i], parent = certificates[i + 1] ?? root;
-    requireThat(!same(child.raw, root.raw) && child.publicKey.asymmetricKeyType === 'ml-dsa-65' &&
-      parent.publicKey.asymmetricKeyType === 'ml-dsa-65' && child.issuer === parent.subject &&
+    requireThat(!same(child.raw, root.raw) && child.publicKey.asymmetricKeyType === keyType &&
+      parent.publicKey.asymmetricKeyType === keyType && child.issuer === parent.subject &&
       child.verify(parent.publicKey) && child.validFromDate.getTime() / 1000 <= at &&
       at < child.validToDate.getTime() / 1000 && (i === 0 ? !child.ca : child.ca), 'MDOC_PQC_TRUST_PATH');
   }
@@ -434,12 +435,13 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
     selectClassicalOptions({ classicalDeadlines, classicalCoverage });
   const retainedStatusEvidence = statusEvidence === undefined ? undefined : copy(statusEvidence);
   // The ES256 issuerAuth deadline is judged once below, after the selected profile admits v2.
-  // Only v3 refuses an x5chain array of one certificate; as a shape error it precedes every UNSUPPORTED result.
+  const pqProfile = selectPqProfile(profileID);
+  // Only a post-quantum profile refuses an x5chain array of one certificate; as a shape error it precedes every UNSUPPORTED result.
   const validated = issuerSignedAt(credential, { issuerKey, certificate, docType, allowPartial: false,
-    allowSingleCertificateArray: profileID !== BASE_PROFILE }, stateTime, selectedBytes, admitApprovalGrant);
+    allowSingleCertificateArray: pqProfile === undefined }, stateTime, selectedBytes, admitApprovalGrant);
   requireThat(validated.certificateBound, 'MDOC_CERTIFICATE_BINDING_REQUIRED');
-  // Only the caller selects the MSO reference and its mechanism, and only for v3.
-  const msoMechanism = profileID === BASE_PROFILE ? MSO_MECHANISMS.get(statusReference) : undefined;
+  // Only the caller selects the MSO reference and its mechanism, and only for a post-quantum profile.
+  const msoMechanism = pqProfile ? MSO_MECHANISMS.get(statusReference) : undefined;
   const msoReference = msoMechanism !== undefined;
   requireThat(statusReference === undefined || msoReference, 'MDOC_STATUS_REFERENCE_MODE', 'UNSUPPORTED');
   const msoTrustPoint = statusTrustPoint === 'MSO' && msoReference;
@@ -450,7 +452,6 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
   for (const name of ['subject_id', 'credential_id']) requireThat(Buffer.isBuffer(claims.get(name)) && claims.get(name).length === 32, 'MDOC_IDENTIFIER');
   requireThat(!same(claims.get('subject_id'), claims.get('credential_id')), 'MDOC_IDENTIFIER_REUSED');
   requireThat(text(claims.get('issuer')) && text(profileID) && claims.get('profile_id') === profileID, 'MDOC_PROFILE');
-  const pqProfile = profileID === BASE_PROFILE;
   requireThat(historicalS2 === undefined || historicalS2 === 'DEFERRED_V2',
     'MDOC_HISTORICAL_S2_MODE', 'UNSUPPORTED');
   const deferredV2 = historicalS2 === 'DEFERRED_V2';
@@ -459,15 +460,15 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
     'MDOC_HISTORICAL_STATUS_RESOLVER');
   requireThat(pqProfile || (allowLegacyClassical === true && isLegacyClassicalProfile(profileID)), 'MDOC_PROFILE_UNSUPPORTED', 'UNSUPPORTED');
   const authorizeStatusIssuer = deferredV2 ? options.authorizeStatusIssuer : undefined;
-  if (pqProfile) requireThat(validated.issuerAlgorithm === -49 &&
-    validated.holderPublicKey.asymmetricKeyType === 'ml-dsa-65', 'MDOC_PQC_AUTHENTICATION_REQUIRED');
+  if (pqProfile) requireThat(validated.issuerAlgorithm === pqProfile.algorithm &&
+    validated.holderPublicKey.asymmetricKeyType === pqProfile.keyType, 'MDOC_PQC_AUTHENTICATION_REQUIRED');
   else requireThat(validated.issuerAlgorithm === -7 && p256(validated.holderPublicKey),
     'MDOC_LEGACY_AUTHENTICATION_REQUIRED');
   // The deadline is judged when the evidence is known, not at the historical stateTime.
   const issuerCoverage = pqProfile || deferredV2 ? undefined : requireClassicalCoverage({ deadlines,
     coverage, at: knowledgeTime, algorithm: 'ecdsa-p256', role: 'ISSUER_AUTH',
     signature: decode(validated.issuerAuthBytes)[3], certificate: validated.certificateBytes });
-  const pqPath = pqProfile ? verifyPqcCertificatePath(validated.certificateChain, trustAnchorCertificate, stateTime) : undefined;
+  const pqPath = pqProfile ? verifyPqcCertificatePath(validated.certificateChain, trustAnchorCertificate, stateTime, pqProfile.keyType) : undefined;
   requireThat(Array.isArray(claims.get('allowed_purposes')) && claims.get('allowed_purposes').length === 1 && claims.get('allowed_purposes')[0] === 'DOCUMENT_SIGN', 'MDOC_PURPOSE');
   requireThat(['INDEPENDENT_PQ', 'DEVICE_KEY', 'PASSKEY_KEY'].includes(documentKeyMode) && claims.get('document_key_mode') === documentKeyMode, 'MDOC_KEY_MODE');
   if (pqProfile) requireThat(documentKeyMode === 'INDEPENDENT_PQ', 'MDOC_PQC_DOCUMENT_KEY_REQUIRED');
@@ -480,7 +481,7 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
   documentKeyRelation(documentKeyMode, keyBytes, spki(validated.holderPublicKey));
   if (deferredV2) requireThat(p256(publicKey),
     'MDOC_HISTORICAL_DOCUMENT_ALGORITHM', 'UNSUPPORTED');
-  if (pqProfile) requireThat(['ml-dsa-65', 'ml-dsa-87'].includes(publicKey.asymmetricKeyType), 'MDOC_PQC_DOCUMENT_KEY_REQUIRED');
+  if (pqProfile) requireThat(pqProfile.documentKeyTypes.includes(publicKey.asymmetricKeyType), 'MDOC_PQC_DOCUMENT_KEY_REQUIRED');
   const issuerPathCertificates = pqPath ? [pqPath.trustAnchorCertificate, ...pqPath.path] :
     [validated.certificateBytes];
   const issuerPathKeys = issuerPathCertificates.map(value => spki(certificateDetails(value).publicKey));
@@ -503,10 +504,10 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
     const info = status.get('status_list');
     // Token Status List draft 22 section 6.3: StatusListInfo must contain at least uri and idx.
     requireThat(info instanceof Map && info.has('uri') && info.has('idx'), 'MDOC_FIELDS');
-    reference = statusListReference(info.get('uri'), info.get('idx'), pqProfile);
+    reference = statusListReference(info.get('uri'), info.get('idx'), pqProfile !== undefined);
   }
   const common = { issuer: claims.get('issuer'), docType, namespace, profileID, documentKeyMode, purpose: 'DOCUMENT_SIGN',
-    statusAlgorithm: pqProfile ? 'ML-DSA-65' : 'ES256', stateTime, knowledgeTime };
+    statusAlgorithm: pqProfile ? pqProfile.name : 'ES256', stateTime, knowledgeTime };
   // Invalid evidence above takes precedence; no policy sees a path with unprocessed critical semantics.
   if (pqPath) requireThat(!hasUnsupportedCriticalExtension(pqPath.path),
     'MDOC_CERTIFICATE_CRITICAL_EXTENSION_UNSUPPORTED', 'UNSUPPORTED');
@@ -530,7 +531,7 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
   const outcomes = { GOOD: 'VALID', REVOKED: 'INVALID', INVALID: 'INVALID', STALE: 'INDETERMINATE', MISSING: 'INDETERMINATE', UNKNOWN: 'INDETERMINATE', SUSPENDED: 'INDETERMINATE', CONFLICTING: 'INDETERMINATE', UNSUPPORTED: 'UNSUPPORTED' };
   requireThat(typeof decision.status === 'string' && Object.hasOwn(outcomes, decision.status) &&
     outcomes[decision.status] === decision.overall, 'MDOC_STATUS_RESULT');
-  if (pqProfile && decision.status === 'GOOD') requireThat(decision.algorithm === 'ML-DSA-65', 'MDOC_PQC_STATUS_REQUIRED');
+  if (pqProfile && decision.status === 'GOOD') requireThat(decision.algorithm === pqProfile.name, 'MDOC_PQC_STATUS_REQUIRED');
   if (deferredV2 && decision.verifiedSignature) {
     const statusAuthorization = externalDecision(authorizeStatusIssuer, {
       issuer: claims.get('issuer'), profileID, purpose: 'STATUS_SIGN',

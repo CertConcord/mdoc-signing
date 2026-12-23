@@ -2,10 +2,10 @@ import { createPublicKey, verify, X509Certificate } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 import { intrinsicUint8View, isNativeBuffer, nativeUint8Copy } from './native-bytes.mjs';
 import { certificateRolesHold, hasUnsupportedCriticalExtension } from './certificate-extensions.mjs';
+import { selectParameterSet } from './profiles.mjs';
 
 // Rules shared by the selected status token formats. An entry module owns its encoding.
 const MAX_LIST_BYTES = 1024 * 1024;
-const ML_DSA_65_SIGNATURE_BYTES = 3309;
 const decision = (status, algorithm) => ({
   status,
   overall: { GOOD: 'VALID', REVOKED: 'INVALID', INVALID: 'INVALID',
@@ -58,24 +58,24 @@ export function statusListValue(compressed, index, bits) {
   insist(index < list.length * perByte);
   return (list[Math.floor(index / perByte)] >> (index % perByte * bits)) & ((1 << bits) - 1);
 }
-const verifiedBy = certificate => (signed, signature) => {
-  insist(signature.length === ML_DSA_65_SIGNATURE_BYTES);
+const verifiedBy = (certificate, selected) => (signed, signature) => {
+  insist(signature.length === selected.signatureLength);
   const key = certificate.publicKey;
-  insist(key.asymmetricKeyType === 'ml-dsa-65' && verify(null, signed, key, signature));
+  insist(key.asymmetricKeyType === selected.keyType && verify(null, signed, key, signature));
 };
 
 // This synchronous single-token evaluation selects mathematics and historical
 // coverage. A separate status signer requires an explicit external policy.
 // The caller's entry module supplies the token format:
 //   admit(evidence)          bounds the evidence and returns the value to retain
-//   open(evidence, verified) checks the headers, passes the signed bytes and the
-//                            signature to verified, then returns the claims under
-//                            their JWT names
+//   open(evidence, verified, selected) checks the headers against the selected
+//                            parameter set, passes the signed bytes and the signature
+//                            to verified, then returns the claims under their JWT names
 //   entry(reference)         returns the checked list entry that the reference names
 //   value(claims, entry, widths) returns the Status Type value of that entry in the
 //                            authenticated list; widths are the admitted bits values
 //   statusTypes              true when the caller may select the registered Status Types
-//   certificateChain(evidence) optionally returns the certificates that the token names,
+//   certificateChain(evidence, selected) optionally returns the certificates that the token names,
 //                            leaf first; a format without it refuses certificateSource
 //   referenceTrustPoint      true when a certificate in the reference may be the trust point
 export function evaluateStatusToken(format, request, options) {
@@ -88,14 +88,15 @@ export function evaluateStatusToken(format, request, options) {
     const widths = statusTypes === undefined || statusReference === 'MSO' ? [1] : [1, 2, 4, 8];
     const missing = suppliedEvidence === undefined || suppliedEvidence === null;
     const evidence = missing ? undefined : format.admit(suppliedEvidence);
-    insist(object(reference));
+    // Only the request selects the parameter set, not the token, a certificate or an option.
+    const selected = selectParameterSet(statusAlgorithm);
+    insist(selected && object(reference));
     const referenceURI = reference.uri, entry = format.entry(reference), referenceCertificate = reference.certificate;
     insist(typeof referenceURI === 'string' && referenceURI === selectedURI);
     const uri = new URL(selectedURI);
     insist(uri.protocol === 'https:' && !uri.username && !uri.password &&
       !uri.hash && !selectedURI.includes('#') && uri.href === selectedURI);
-    insist(safeTime(stateTime) && safeTime(knowledgeTime) && stateTime <= knowledgeTime &&
-      statusAlgorithm === 'ML-DSA-65');
+    insist(safeTime(stateTime) && safeTime(knowledgeTime) && stateTime <= knowledgeTime);
     if (missing) return decision('MISSING');
     const { externalStatusIssuer } = options;
     const { certificate } = request;
@@ -130,10 +131,10 @@ export function evaluateStatusToken(format, request, options) {
       else {
         insist(certificateSource === 'x5chain' && statusCertificate === undefined &&
           format.certificateChain !== undefined);
-        const named = format.certificateChain(evidence).map(selectedCertificate);
+        const named = format.certificateChain(evidence, selected).map(selectedCertificate);
         statusLeaf = named[0];
         if (named.length > 1) {
-          format.open(evidence, verifiedBy(statusLeaf.certificate));
+          format.open(evidence, verifiedBy(statusLeaf.certificate, selected), selected);
           return decision('UNSUPPORTED');
         }
       }
@@ -161,7 +162,7 @@ export function evaluateStatusToken(format, request, options) {
           selectedCertificate(certificateChain[1])];
         insist(selectedChain[0].bytes.equals(documentLeaf.bytes) &&
           selectedChain[1].bytes.equals(intermediate.bytes));
-        insist(issuerCert.publicKey.asymmetricKeyType === 'ml-dsa-65' &&
+        insist(issuerCert.publicKey.asymmetricKeyType === selected.keyType &&
           issuerCert.ca && issuerCert.issuer === rootCert.subject &&
           issuerCert.verify(rootCert.publicKey) && activeAt(issuerCert, stateTime));
         const intermediateKey = issuerCert.publicKey.export({ type: 'spki', format: 'der' });
@@ -174,18 +175,18 @@ export function evaluateStatusToken(format, request, options) {
         insist([root, ...(intermediate ? [intermediate] : [])].every(ca =>
           !trustPointKey.equals(ca.certificate.publicKey.export({ type: 'spki', format: 'der' })) ||
           statusTrustPoint.bytes.equals(ca.bytes)));
-        insist(statusIssuerCert.publicKey.asymmetricKeyType === 'ml-dsa-65' && statusIssuerCert.ca &&
+        insist(statusIssuerCert.publicKey.asymmetricKeyType === selected.keyType && statusIssuerCert.ca &&
           ![documentKey, statusKey, selectedDocumentKey, selectedHolderKey].some(key =>
             key && trustPointKey.equals(key)));
       }
-      insist(rootCert.publicKey.asymmetricKeyType === 'ml-dsa-65' && rootCert.ca &&
+      insist(rootCert.publicKey.asymmetricKeyType === selected.keyType && rootCert.ca &&
         rootCert.subject === rootCert.issuer && rootCert.verify(rootCert.publicKey) &&
-        documentCert.publicKey.asymmetricKeyType === 'ml-dsa-65' && !documentCert.ca &&
+        documentCert.publicKey.asymmetricKeyType === selected.keyType && !documentCert.ca &&
         documentCert.issuer === issuerCert.subject && documentCert.verify(issuerCert.publicKey) &&
         activeAt(rootCert, stateTime) && activeAt(documentCert, stateTime) &&
         documentCert.keyUsage.includes(DOCUMENT_SIGNING_EKU) &&
         !documentCert.keyUsage.includes(STATUS_SIGNING_EKU) &&
-        statusCert.publicKey.asymmetricKeyType === 'ml-dsa-65' && !statusCert.ca &&
+        statusCert.publicKey.asymmetricKeyType === selected.keyType && !statusCert.ca &&
         statusCert.issuer === statusIssuerCert.subject && statusCert.verify(statusIssuerCert.publicKey) &&
         statusCert.keyUsage.includes(STATUS_SIGNING_EKU) &&
         !statusCert.keyUsage.includes(DOCUMENT_SIGNING_EKU) &&
@@ -205,7 +206,7 @@ export function evaluateStatusToken(format, request, options) {
       ...(external ? [[statusLeaf, external.statusTrustPoint ?? external.intermediate]] : [])]
       .map(path => path.filter(Boolean).map(value => value.bytes));
     insist(paths.every(certificateRolesHold));
-    const claims = format.open(evidence, verifiedBy(statusLeaf.certificate));
+    const claims = format.open(evidence, verifiedBy(statusLeaf.certificate, selected), selected);
     insist(object(claims) && claims.iss === selectedIssuer && claims.sub === selectedURI &&
       safeTime(claims.iat) && safeTime(claims.exp) && claims.exp > claims.iat &&
       claims.exp - claims.iat <= 300 && claims.iat <= knowledgeTime &&
@@ -259,6 +260,6 @@ export function evaluateStatusToken(format, request, options) {
     if (knowledgeTime >= claims.exp || knowledgeTime - claims.iat >= claims.ttl)
       return decision('STALE');
     if (stateTime < claims.iat || stateTime >= claims.exp) return decision('UNKNOWN');
-    return status === undefined ? decision('UNSUPPORTED') : decision(status, 'ML-DSA-65');
+    return status === undefined ? decision('UNSUPPORTED') : decision(status, selected.name);
   } catch { return decision('INVALID'); }
 }

@@ -2,6 +2,14 @@
 
 Each section describes one public snapshot, newest first, and lists what a consumer sees.
 
+## Draft 01 snapshot: a profile with ML-DSA-87 for every role
+
+- `profileID: 'MDOC-SIGNING-PERSON-PQ87-v1'` (exported as `PQ87_PROFILE`) selects a second post-quantum profile. The certificate path, `issuerAuth`, the holder key, the status token and the document key all use ML-DSA-87.
+- The default stays `MDOC-SIGNING-PERSON-PQ-v3`, and its results do not change. A credential of one profile is `INVALID` (`MDOC_PROFILE`) under the other.
+- The status request has `statusAlgorithm: 'ML-DSA-87'` for the new profile. The status entries accept `ML-DSA-65` or `ML-DSA-87` there and refuse a token, certificate or trust point of the other parameter set. A `resolveStatus` callback must return the requested algorithm with `GOOD`.
+- `prepareHolderAuthentication` makes ML-DSA-87 proofs with the new `profileID`.
+- `reference/profiles.mjs` is a new module in `runtime.json`; copy it with the other modules.
+
 ## Draft 01 snapshot: status types and device key algorithm
 
 - `verifyPqStatusToken` and `verifyPqStatusCwt` accept `statusTypes: 'REGISTERED'`, which admits lists with 2, 4 or 8 bits per entry; results without the option do not change.

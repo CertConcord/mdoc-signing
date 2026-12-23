@@ -20,6 +20,7 @@
     "reference/pq-identifier-list-cwt.mjs",
     "reference/pq-status-cwt.mjs",
     "reference/pq-status-list.mjs",
-    "reference/pq-status-token.mjs"
+    "reference/pq-status-token.mjs",
+    "reference/profiles.mjs"
   ]
 }

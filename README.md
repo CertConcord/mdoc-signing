@@ -58,6 +58,8 @@ Both external status modes receive the credential's validated document-signing a
 
 [PQ MSO extension vectors](vectors/pqc-mso-extensions.json) carry signed MSO members that the ISO mdoc working text allows and this profile does not select, such as `keyAuthorizations` and `keyInfo`. Without a selected holder approval, every entry returns `UNSUPPORTED` for well-formed members and `INVALID` for malformed ones; neither reaches an issuer or status callback.
 
+[ML-DSA-87 profile vectors](vectors/pqc-profile-87.json) hold complete chains for `MDOC-SIGNING-PERSON-PQ87-v1`, which uses ML-DSA-87 for every role, and chains in which one link has the other parameter set, for this profile and for v3. The caller selects the profile with `profileID: PQ87_PROFILE`; the default stays v3. The parameters of both profiles are in [one table](reference/profiles.mjs).
+
 [Signed device key algorithm vectors](vectors/pqc-device-key-algorithm.json) hold the `deviceKey` algorithm as an integer, a text string, a byte string and an array; only the integer selects ML-DSA.
 
 [Signed PQ device-key vectors](vectors/pqc-device-key-kid.json) compare two independently issuer-signed MSOs carrying the same ML-DSA-65 holder public key: the selected three-label key passes, while an additional byte-string `kid` is rejected by complete document and presentation verification. Each issuer-signed credential is paired with its own valid detached document signature; both cases use the same signed status evidence, DeviceSigned and session transcript. The field restriction is an experimental MSO profile choice; [RFC 9964 Appendix A.2](https://www.rfc-editor.org/rfc/rfc9964.html#appendix-A.2) includes `kid` in its COSE_Key example.

@@ -7,6 +7,7 @@ import { BASE_PROFILE, HOLDER_APPROVAL_ELEMENT, HOLDER_APPROVAL_NAMESPACE, SIGNI
 import { requireThat, validationFailure } from './errors.mjs';
 import { isNativeBuffer, nativeUint8Copy } from './native-bytes.mjs';
 import { requireClassicalCoverage, selectClassicalOptions } from './classical-deadline.mjs';
+import { selectPqProfile } from './profiles.mjs';
 
 const same = (a, b) => Buffer.isBuffer(a) && Buffer.isBuffer(b) && a.equals(b);
 const HOLDER_APPROVAL = 'DOCUMENT_SIGNATURE_INPUT';
@@ -56,15 +57,16 @@ function signatureInput(sessionTranscript, docType, nameSpaces, receivedProtecte
 // The proof carries no device namespace claims, or with approvedSignatureInput only the approval
 // of that document signature input. The caller supplies the exact session transcript and is
 // responsible for its challenge and freshness.
-// Preparation produces v3 ML-DSA-65 proofs only; v2 ES256 proofs are verification-only.
+// Preparation produces proofs for the post-quantum profiles only; v2 ES256 proofs are verification-only.
 export function prepareHolderAuthentication(sessionTranscript, options = {}) {
   // Select and validate the session bytes before caller-defined option getters run.
   const selectedTranscript = transcript(sessionTranscript);
   const { holderPublicKey, docType = SIGNING_DOCTYPE, profileID = BASE_PROFILE, approvedSignatureInput } = options;
   const algorithm = holderAlgorithm(holderPublicKey);
   requireThat(algorithm, 'MDOC_HOLDER_KEY');
-  requireThat(profileID === BASE_PROFILE, 'MDOC_HOLDER_PROFILE_UNSUPPORTED', 'UNSUPPORTED');
-  requireThat(algorithm === -49, 'MDOC_HOLDER_PQC_REQUIRED');
+  const pqProfile = selectPqProfile(profileID);
+  requireThat(pqProfile, 'MDOC_HOLDER_PROFILE_UNSUPPORTED', 'UNSUPPORTED');
+  requireThat(algorithm === pqProfile.algorithm, 'MDOC_HOLDER_PQC_REQUIRED');
   requireThat(approvedSignatureInput === undefined || (isNativeBuffer(approvedSignatureInput) &&
     approvedSignatureInput.length > 0), 'MDOC_HOLDER_APPROVAL');
   const nameSpaces = embedded(approvedSignatureInput === undefined ? new Map() :
@@ -104,7 +106,8 @@ function holderAuthentication(deviceSigned, credential, options, knowledgeTime, 
     selectClassicalOptions({ classicalDeadlines, classicalCoverage });
   requireThat(historicalS2 === undefined || historicalS2 === 'DEFERRED_V2',
     'MDOC_HISTORICAL_S2_MODE', 'UNSUPPORTED');
-  requireThat(historicalS2 !== 'DEFERRED_V2' || profileID !== BASE_PROFILE,
+  const pqProfile = selectPqProfile(profileID);
+  requireThat(historicalS2 !== 'DEFERRED_V2' || !pqProfile,
     'MDOC_HISTORICAL_S2_MODE', 'UNSUPPORTED');
   const facts = approval ?
     verifyIssuerSignedForApproval(retainedCredential, { issuerKey, certificate, at, docType }) :
@@ -113,10 +116,10 @@ function holderAuthentication(deviceSigned, credential, options, knowledgeTime, 
     verifyIssuerSigned(retainedCredential,
       { issuerKey, certificate, at, docType, classicalDeadlines: deadlines, classicalCoverage: coverage });
   requireThat(facts.claims.get(SIGNING_NAMESPACE)?.get('profile_id') === profileID, 'MDOC_HOLDER_PROFILE');
-  requireThat(profileID === BASE_PROFILE || (allowLegacyClassical === true && isLegacyClassicalProfile(profileID)),
+  requireThat(pqProfile || (allowLegacyClassical === true && isLegacyClassicalProfile(profileID)),
     'MDOC_HOLDER_PROFILE_UNSUPPORTED', 'UNSUPPORTED');
-  if (profileID === BASE_PROFILE) requireThat(facts.issuerAlgorithm === -49 &&
-    facts.holderPublicKey.asymmetricKeyType === 'ml-dsa-65', 'MDOC_HOLDER_PQC_REQUIRED');
+  if (pqProfile) requireThat(facts.issuerAlgorithm === pqProfile.algorithm &&
+    facts.holderPublicKey.asymmetricKeyType === pqProfile.keyType, 'MDOC_HOLDER_PQC_REQUIRED');
   else requireThat(facts.issuerAlgorithm === -7 &&
     facts.holderPublicKey.asymmetricKeyType === 'ec' &&
     facts.holderPublicKey.asymmetricKeyDetails.namedCurve === 'prime256v1',
@@ -189,7 +192,7 @@ export function verifyPresentedSignedDocument(document, signature, credential,
       authorizeStatusIssuer, statusReference, statusTrustPoint };
     ({ holderApproval } = options);
   } catch { throw new Error('Untrusted presentation inputs could not be copied'); }
-  const approved = holderApproval === HOLDER_APPROVAL && (selectedOptions.profileID ?? BASE_PROFILE) === BASE_PROFILE;
+  const approved = holderApproval === HOLDER_APPROVAL && selectPqProfile(selectedOptions.profileID ?? BASE_PROFILE) !== undefined;
   if (!approved) refuseHolderApproval(holderApproval);
   // Validate the S2 options and fix the deadline table before any callback can alter the caller's object.
   Object.assign(selectedOptions, selectClassicalOptions(selectedOptions));
@@ -206,7 +209,7 @@ export function verifyPresentedSignedDocument(document, signature, credential,
         certificate: selectedOptions.certificate,
         at: selectedOptions.stateTime, sessionTranscript: retainedTranscript,
         docType: selectedOptions.docType ?? SIGNING_DOCTYPE,
-        profileID: BASE_PROFILE,
+        profileID: selectedOptions.profileID ?? BASE_PROFILE,
       }, undefined, approved ? {} : undefined);
     } catch (holderError) {
       const failure = validationFailure(holderError);

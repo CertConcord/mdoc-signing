@@ -87,11 +87,11 @@ const jwtFormat = {
     insist(typeof evidence === 'string' && evidence.length <= MAX_TOKEN_CHARS);
     return evidence;
   },
-  open(evidence, verified) {
+  open(evidence, verified, selected) {
     const parts = evidence.split('.');
     insist(parts.length === 3);
     const header = uniqueJson(base64url(parts[0]));
-    insist(object(header) && header.alg === 'ML-DSA-65' &&
+    insist(object(header) && header.alg === selected.name &&
       header.typ === 'statuslist+jwt' && !Object.hasOwn(header, 'crit') &&
       !Object.hasOwn(header, 'b64'));
     verified(Buffer.from(parts[0] + '.' + parts[1]), base64url(parts[2]));
