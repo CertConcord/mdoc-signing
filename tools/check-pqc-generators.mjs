@@ -1,0 +1,214 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync,
+  realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const registry = new Map([
+  ['build-pqc-ca-key-role.mjs', ['pqc-ca-key-role.json']],
+  ['build-pqc-certificate-extensions.mjs', ['pqc-certificate-extensions.json']],
+  ['build-pqc-certificate-key-usage.mjs', ['pqc-certificate-key-usage.json']],
+  ['build-pqc-device-key-kid.mjs', ['pqc-device-key-kid.json']],
+  ['build-pqc-document-headers.mjs', ['pqc-document-headers.json']],
+  ['build-pqc-document-map-order.mjs', ['pqc-document-map-order.json']],
+  ['build-pqc-external-status-nbf.mjs', ['pqc-external-status-nbf.json']],
+  ['build-pqc-holder-ca-key-role.mjs', ['pqc-holder-ca-key-role.json']],
+  ['build-pqc-holder-document-relation.mjs', ['pqc-holder-document-relation.json']],
+  ['build-pqc-holder-parameter-set.mjs', ['pqc-holder-parameter-set.json']],
+  ['build-pqc-identifiers.mjs', ['pqc-identifiers.json']],
+  ['build-pqc-intermediate-parameter-set.mjs', ['pqc-intermediate-parameter-set.json']],
+  ['build-pqc-issuer-authority-times.mjs', ['pqc-issuer-authority-times.json']],
+  ['build-pqc-issuer-ca-key-role.mjs', ['pqc-root-issuer-key-role.json',
+    'pqc-intermediate-issuer-key-role.json']],
+  ['build-pqc-issuer-certificate-headers.mjs', ['pqc-issuer-certificate-headers.json']],
+  ['build-pqc-issuer-headers.mjs', ['pqc-issuer-headers.json']],
+  ['build-pqc-large-critical.mjs', ['pqc-document-large-critical.json']],
+  ['build-pqc-issuer-items.mjs', ['pqc-issuer-items.json']],
+  ['build-pqc-mso-extensions.mjs', ['pqc-mso-extensions.json']],
+  ['build-pqc-namespace-status-order.mjs', ['pqc-namespace-status-order.json']],
+  ['build-pqc-parameter-sets.mjs', ['pqc-parameter-sets.json']],
+  ['build-pqc-presented-document.mjs', ['pqc-presented-document.json']],
+  ['build-pqc-shared-intermediate-status.mjs',
+    ['pqc-shared-intermediate-status.json', 'pqc-status-authority-times.json']],
+  ['build-pqc-status-binding.mjs', ['pqc-status-binding.json']],
+  ['build-pqc-status-history.mjs', ['pqc-status-history.json']],
+  ['build-pqc-status-list-info.mjs', ['pqc-status-list-info.json']],
+  ['build-pqc-status-uri-forms.mjs', ['pqc-status-uri-forms.json']],
+  ['build-pqc-vectors.mjs', ['pqc-base.json']],
+  ['build-pq-status-token.mjs', ['pq-status-token.json', 'pq-status-zlib.json',
+    'pq-status-nbf-exp.json']],
+  ['build-pq-status-leaf-iat.mjs', ['pq-status-leaf-iat.json']],
+  ['build-pq-status-validity-priority.mjs', ['pq-status-validity-priority.json']],
+  // Historical v2 corpora: classical signatures come from tools/legacy-classical.mjs.
+  ['build-vectors.mjs', ['base.json']],
+  ['build-holder-vectors.mjs', ['holder-auth.json']],
+  ['build-legacy-classical-selection.mjs', ['legacy-classical-selection.json']],
+]);
+const legacyBuilders = ['build-holder-vectors.mjs', 'build-legacy-classical-selection.mjs', 'build-vectors.mjs'];
+const builders = readdirSync(join(root, 'tools'))
+  .filter(name => /^build-(?:pqc|pq-status)-.*\.mjs$/.test(name) || legacyBuilders.includes(name)).sort();
+assert.deepEqual(builders, [...registry.keys()].sort(), 'required PQ vector generators');
+const outputs = [...registry.values()].flat();
+assert.equal(new Set(outputs).size, outputs.length, 'unique PQ vector outputs');
+const catalog = JSON.parse(readFileSync(join(root, 'cases.json'), 'utf8')).cases;
+const replay = new Map([
+  ['build-pqc-ca-key-role.mjs', 'pqc-ca-key-role.test.mjs'],
+  ['build-pqc-certificate-extensions.mjs', 'pqc-certificate-extensions.test.mjs'],
+  ['build-pqc-certificate-key-usage.mjs', 'pqc-certificate-extensions.test.mjs'],
+  ['build-pqc-device-key-kid.mjs', 'pqc-device-key-kid.test.mjs'],
+  ['build-pqc-document-headers.mjs', 'pqc-document-headers.test.mjs'],
+  ['build-pqc-document-map-order.mjs', 'pqc-document-map-order.test.mjs'],
+  ['build-pqc-external-status-nbf.mjs', 'pqc-external-status-nbf.test.mjs'],
+  ['build-pqc-holder-ca-key-role.mjs', 'pqc-holder-ca-key-role.test.mjs'],
+  ['build-pqc-holder-document-relation.mjs', 'pqc-holder-document-relation.test.mjs'],
+  ['build-pqc-holder-parameter-set.mjs', 'pqc-holder-parameter-set.test.mjs'],
+  ['build-pqc-identifiers.mjs', 'pqc-identifiers.test.mjs'],
+  ['build-pqc-intermediate-parameter-set.mjs', 'pqc-intermediate-parameter-set.test.mjs'],
+  ['build-pqc-issuer-authority-times.mjs', 'pqc-issuer-authority-times.test.mjs'],
+  ['build-pqc-issuer-ca-key-role.mjs', 'pqc-root-issuer-key-role.test.mjs'],
+  ['build-pqc-issuer-certificate-headers.mjs', 'pqc-issuer-certificate-headers.test.mjs'],
+  ['build-pqc-issuer-headers.mjs', 'pqc-issuer-headers.test.mjs'],
+  ['build-pqc-large-critical.mjs', 'document-large-critical.test.mjs'],
+  ['build-pqc-issuer-items.mjs', 'pqc-issuer-items.test.mjs'],
+  ['build-pqc-mso-extensions.mjs', 'pqc-mso-extensions.test.mjs'],
+  ['build-pqc-namespace-status-order.mjs', 'pqc-namespace-status-order.test.mjs'],
+  ['build-pqc-parameter-sets.mjs', 'pqc-parameter-sets.test.mjs'],
+  ['build-pqc-presented-document.mjs', 'pqc-presented-document.test.mjs'],
+  ['build-pqc-shared-intermediate-status.mjs', 'pqc-shared-intermediate-status.test.mjs'],
+  ['build-pqc-status-binding.mjs', 'pqc-status-binding.test.mjs'],
+  ['build-pqc-status-history.mjs', 'pqc-profile.test.mjs'],
+  ['build-pqc-status-list-info.mjs', 'pqc-status-list-info.test.mjs'],
+  ['build-pqc-status-uri-forms.mjs', 'pqc-status-uri-forms.test.mjs'],
+  ['build-pqc-vectors.mjs', 'pqc-profile.test.mjs'],
+  ['build-pq-status-leaf-iat.mjs', 'pq-status-leaf-iat.test.mjs'],
+  ['build-vectors.mjs', 'base.test.mjs'],
+  ['build-holder-vectors.mjs', 'holder-auth.test.mjs'],
+  ['build-legacy-classical-selection.mjs', 'legacy-classical-selection.test.mjs'],
+]);
+const statusBuilders = ['build-pq-status-token.mjs', 'build-pq-status-validity-priority.mjs'];
+for (const builder of statusBuilders) assert(registry.has(builder), `${builder}: required status generator`);
+assert.deepEqual([...replay.keys()].sort(),
+  builders.filter(builder => !statusBuilders.includes(builder)),
+  'every independently regenerated PQ vector group has a proof replay');
+const groups = [
+  ...[...registry.keys()].filter(builder => !statusBuilders.includes(builder))
+    .map(builder => ({ builders: [builder], proof: replay.get(builder) })),
+  { builders: statusBuilders, proof: 'pq-status-token.test.mjs' },
+];
+assert.deepEqual(groups.flatMap(group => group.builders).sort(), builders,
+  'each PQ vector generator has one regeneration group');
+assert(groups.every(group => typeof group.proof === 'string' && group.proof.length > 0),
+  'every regeneration group has a proof test file');
+const proofFileCount = new Set(groups.map(group => group.proof)).size;
+const scratch = mkdtempSync(join(tmpdir(), 'mdoc-pqc-generators-'));
+const savedEntries = mkdtempSync(join(scratch, 'saved-'));
+const failures = [];
+let replayPassed = 0;
+
+try {
+  cpSync(join(root, 'package.json'), join(scratch, 'package.json'));
+  for (const directory of ['reference', 'tools', 'vectors']) {
+    cpSync(join(root, directory), join(scratch, directory), { recursive: true });
+  }
+  for (const group of groups) {
+    for (const builder of group.builders) {
+      const script = readFileSync(join(root, 'tools', builder), 'utf8');
+      const targets = [...script.matchAll(/writeFileSync\(new URL\('\.\.\/vectors\/([a-z0-9-]+\.json)'/g)]
+        .map(match => match[1]);
+      const names = registry.get(builder);
+      assert.deepEqual(targets, names, `${builder}: registered vector outputs`);
+      for (const name of names) unlinkSync(join(scratch, 'vectors', name));
+      try {
+        execFileSync(process.execPath, [join(scratch, 'tools', builder)],
+          { cwd: scratch, timeout: 120_000, stdio: 'pipe' });
+        for (const name of names) {
+          const generatedPath = join(scratch, 'vectors', name);
+          assert(existsSync(generatedPath), `${builder}/${name}: output not written`);
+          const output = lstatSync(generatedPath);
+          assert(output.isFile() && !output.isSymbolicLink(),
+            `${builder}/${name}: ordinary output file required`);
+          const original = JSON.parse(readFileSync(join(root, 'vectors', name), 'utf8'));
+          const regenerated = JSON.parse(readFileSync(generatedPath, 'utf8'));
+          const ids = vector => vector.cases.map(entry => entry.id);
+          const savedIDs = ids(original), rebuiltIDs = ids(regenerated);
+          assert.equal(new Set(savedIDs).size, savedIDs.length, `${name}: saved case IDs`);
+          assert.equal(new Set(rebuiltIDs).size, rebuiltIDs.length, `${name}: regenerated case IDs`);
+          assert.deepEqual(rebuiltIDs, savedIDs, `${builder}/${name}: case IDs`);
+          if (regenerated.profile !== original.profile) failures.push(`${builder}/${name}: profile label differs`);
+          if (name === 'pqc-issuer-authority-times.json' &&
+            !isDeepStrictEqual(regenerated.trust.issuerAuthorityWindow,
+              original.trust.issuerAuthorityWindow))
+            failures.push(`${builder}/${name}: issuer authority window differs`);
+          if (name === 'pqc-issuer-authority-times.json')
+            for (const key of ['stateTime', 'knowledgeTime'])
+              if (!isDeepStrictEqual(regenerated.base[key], original.base[key]))
+                failures.push(`${builder}/${name}: ${key} differs`);
+          if (original.fixtures !== undefined || regenerated.fixtures !== undefined) {
+            for (const [label, vector] of [['saved', original], ['regenerated', regenerated]]) {
+              assert(Array.isArray(vector.fixtures), `${name}: ${label} fixtures`);
+              const fixtureIDs = vector.fixtures.map(fixture => fixture.id);
+              assert.equal(new Set(fixtureIDs).size, fixtureIDs.length,
+                `${name}: ${label} fixture IDs`);
+              for (const entry of vector.cases)
+                assert(fixtureIDs.includes(entry.fixture),
+                  `${name}/${entry.id}: ${label} fixture exists`);
+            }
+            assert.deepEqual(regenerated.cases.map(entry => entry.fixture),
+              original.cases.map(entry => entry.fixture),
+              `${builder}/${name}: selected case fixtures`);
+          }
+          const listed = catalog.filter(entry => entry.vector === `vectors/${name}`);
+          assert.deepEqual(listed.map(entry => entry.id).sort(), [...savedIDs].sort(),
+            `${name}: case catalog`);
+          const byID = new Map(listed.map(entry => [entry.id, entry]));
+          for (let index = 0; index < original.cases.length; index++) {
+            const saved = original.cases[index], rebuilt = regenerated.cases[index];
+            for (const key of ['expected', 'documentExpected', 'completeExpected', 'profileID']) {
+              if (!isDeepStrictEqual(rebuilt[key], saved[key])) {
+                failures.push(`${builder}/${saved.id}: ${key} differs`);
+              }
+            }
+            if (name === 'pqc-issuer-authority-times.json' &&
+              !isDeepStrictEqual(rebuilt.msoValidity, saved.msoValidity))
+              failures.push(`${builder}/${saved.id}: msoValidity differs`);
+            const expected = rebuilt.expected;
+            const overall = expected.overall ?? (expected.outcome === 'RETURNED' ? 'VALID' : undefined);
+            const listedCase = byID.get(rebuilt.id);
+            if (overall !== listedCase.overall || expected.reason !== listedCase.reason) {
+              failures.push(`${builder}/${rebuilt.id}: case catalog result differs`);
+            }
+          }
+        }
+      } catch (error) {
+        throw new Error(`${builder}: ${error.message.split('\n')[0]}`, { cause: error });
+      }
+    }
+    const result = spawnSync(process.execPath,
+      ['--test', join(scratch, 'reference', group.proof)],
+      { cwd: scratch, encoding: 'utf8', timeout: 120_000 });
+    if (result.status !== 0) {
+      failures.push(`${group.builders.join('+')}: regenerated ${group.proof} failed`);
+    } else {
+      replayPassed++;
+    }
+    for (const name of group.builders.flatMap(builder => registry.get(builder))) {
+      const savedEntry = join(savedEntries, name);
+      writeFileSync(savedEntry, readFileSync(join(root, 'vectors', name)));
+      renameSync(savedEntry, join(scratch, 'vectors', name));
+    }
+  }
+} finally {
+  const target = realpathSync(scratch);
+  assert.equal(dirname(target), realpathSync(tmpdir()));
+  assert.match(basename(target), /^mdoc-pqc-generators-/);
+  assert.equal(lstatSync(scratch).isSymbolicLink(), false);
+  rmSync(scratch, { recursive: true });
+}
+
+assert.deepEqual(failures, [], 'regenerated PQ vector case contracts');
+assert.equal(replayPassed, groups.length, 'required regenerated proof replays');
+console.log(`${builders.length} registered vector generators preserve case contracts across ${outputs.length} saved vectors; ${replayPassed} regenerated proof replays across ${proofFileCount} distinct test files passed`);
