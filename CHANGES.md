@@ -2,6 +2,13 @@
 
 Each section describes one public snapshot, newest first, and lists what a consumer sees.
 
+## Draft 01 snapshot: status reference in the MSO
+
+- The complete v3 entries accept `statusReference: 'MSO'`, which reads the status list reference from the MSO `status` instead of the signing namespace; results without the option do not change.
+- With the option, a credential that also has a `status` item in the signing namespace is `UNSUPPORTED` with `MDOC_STATUS_REFERENCE_DUPLICATE`; put the reference in one place only.
+- With the option, `identifier_list`, `certificate` and unknown members in the MSO `status` are `UNSUPPORTED` with `MDOC_MSO_STATUS_UNSUPPORTED`.
+- `issueIssuerSigned` accepts `statusList` with `uri` and `idx` and writes that reference into the MSO.
+
 ## Draft 01 snapshot: CWT status list tokens
 
 - The edition is draft 01, and the reviewed Token Status List text is still draft 22.

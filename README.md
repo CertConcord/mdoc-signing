@@ -98,6 +98,8 @@ The [selected PQ status-token verifier](reference/pq-status-token.mjs) is a sync
 
 The [CWT status entry](reference/pq-status-cwt.mjs) verifies the same list as a COSE_Sign1 token with ML-DSA-65. The application selects it by calling it from its status callback; neither entry falls back to the other. [Signed CWT vectors](vectors/pq-status-cwt.json) cover the headers, signer binding, claims, time boundaries, list limits and both external status issuer modes. The draft lists where the entry is stricter than the Token Status List text and which CBOR forms the decoder admits.
 
+The complete v3 entries read the status reference from the signing namespace. With `statusReference: 'MSO'` they read it from `status_list` in the MSO instead. [Signed MSO status vectors](vectors/pqc-mso-status.json) cover both token forms, all status issuer modes, duplicate references and the MSO members that this profile refuses.
+
 In the experimental default PQ status mode, the actual selected JWT signing leaf must be valid at the authenticated `iat`. [Leaf-time vectors](vectors/pq-status-leaf-iat.json) pair ML-DSA-65 signed tokens across the leaf certificate start and end boundaries, with direct, document and presentation outcomes.
 
 [Signed processing-window vectors](vectors/pq-status-nbf-exp.json) retain authenticated `nbf=exp` and `nbf>exp` tokens alongside valid-window and no-`nbf` controls. An explicit `nbf` must precede `exp` in this experimental profile. Contradictory claims are invalid before freshness classification, including at or after `nbf`; a consistent token reaching `exp` remains stale. The fixed status, document and presentation inputs exercise all three verification entries.

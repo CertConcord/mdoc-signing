@@ -61,6 +61,38 @@ function hasUnselectedMember(value, required, optional = []) {
     [...value.keys()].every(key => typeof key === 'string'), 'MDOC_FIELDS');
   return [...value.keys()].some(key => ![...required, ...optional].includes(key));
 }
+function statusListReference(uri, idx, refuseFragment = true) {
+  let parsed;
+  try { parsed = new URL(uri); } catch { requireThat(false, 'MDOC_STATUS_REFERENCE'); }
+  requireThat(typeof uri === 'string' && parsed.protocol === 'https:' &&
+    !parsed.username && !parsed.password && !parsed.hash && (!refuseFragment || !uri.includes('#')) &&
+    parsed.href === uri && integer(idx), 'MDOC_STATUS_REFERENCE');
+  return { uri, idx };
+}
+// The caller selected the MSO as the only place of the status reference. Shape errors come before
+// members that this profile does not select, and no signed reference is left unread.
+function msoStatusReference(status, namespaceStatus) {
+  let unselected = hasUnselectedMember(status, [], ['status_list']);
+  requireThat(status.size > 0, 'MDOC_FIELDS');
+  const requireCertificateShape = info =>
+    requireThat(!info.has('certificate') || Buffer.isBuffer(info.get('certificate')), 'MDOC_FIELDS');
+  if (status.has('identifier_list')) {
+    const info = status.get('identifier_list');
+    hasUnselectedMember(info, ['id', 'uri']);
+    requireThat(Buffer.isBuffer(info.get('id')) && typeof info.get('uri') === 'string', 'MDOC_FIELDS');
+    requireCertificateShape(info);
+  }
+  let reference;
+  if (status.has('status_list')) {
+    const info = status.get('status_list');
+    unselected = hasUnselectedMember(info, ['uri', 'idx']) || unselected;
+    requireCertificateShape(info);
+    reference = statusListReference(info.get('uri'), info.get('idx'));
+  }
+  requireThat(!unselected, 'MDOC_MSO_STATUS_UNSUPPORTED', 'UNSUPPORTED');
+  requireThat(!namespaceStatus, 'MDOC_STATUS_REFERENCE_DUPLICATE', 'UNSUPPORTED');
+  return reference;
+}
 const textArray = value => Array.isArray(value) && value.length > 0 && value.every(item => typeof item === 'string');
 // Only the shape is checked: neither member grants anything in this profile.
 function requireDeviceKeyInfoShape(keyInfo) {
@@ -292,7 +324,7 @@ export function verifyIssuerSignedDeferred(credential, options = {}) {
   return { ...facts, overall: 'INDETERMINATE', reason: 'MDOC_CLASSICAL_S2_PENDING' };
 }
 
-export function issueIssuerSigned({ namespaces, holderJWK, certificate, privateKey, docType = SIGNING_DOCTYPE, signed, validFrom, validUntil }) {
+export function issueIssuerSigned({ namespaces, holderJWK, certificate, privateKey, docType = SIGNING_DOCTYPE, signed, validFrom, validUntil, statusList }) {
   requireThat(integer(signed) && integer(validFrom) && integer(validUntil) && signed <= validFrom && validFrom < validUntil && text(docType), 'MDOC_VALIDITY');
   requireThat(isNativeBuffer(certificate), 'MDOC_CERTIFICATE');
   let selectedCertificate;
@@ -318,7 +350,14 @@ export function issueIssuerSigned({ namespaces, holderJWK, certificate, privateK
     }
     nameSpaces.set(namespace, items); valueDigests.set(namespace, digests);
   }
-  const mso = { version: '1.0', digestAlgorithm: 'SHA-256', valueDigests, deviceKeyInfo: { deviceKey }, docType, validityInfo: { signed: stamp(signed), validFrom: stamp(validFrom), validUntil: stamp(validUntil) } };
+  // An optional status list reference goes into the MSO. The signing namespace is the caller's input.
+  let status;
+  if (statusList !== undefined) {
+    const info = new Map(issuerEntries(statusList, 'MDOC_STATUS_REFERENCE'));
+    requireThat(info.size === 2, 'MDOC_STATUS_REFERENCE');
+    status = { status_list: statusListReference(info.get('uri'), info.get('idx')) };
+  }
+  const mso = { version: '1.0', digestAlgorithm: 'SHA-256', valueDigests, deviceKeyInfo: { deviceKey }, docType, validityInfo: { signed: stamp(signed), validFrom: stamp(validFrom), validUntil: stamp(validUntil) }, ...(status ? { status } : {}) };
   const protectedBytes = encode(new Map([[1, algorithm], [34, [-16, hash('sha256', selectedCertificate)]]])), payload = encode(embedded(mso));
   const signature = sign(issuerDigest(algorithm), encode(['Signature1', protectedBytes, Buffer.alloc(0), payload]), issuerSignatureOptions(privateKey, algorithm));
   const credential = encode({ nameSpaces, issuerAuth: [protectedBytes, new Map([[33, selectedCertificate]]), payload, signature] });
@@ -348,7 +387,7 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
   profileID = BASE_PROFILE, documentKeyMode = 'INDEPENDENT_PQ', authorizeIssuer, resolveStatus,
   stateTime, knowledgeTime, statusEvidence, trustAnchorCertificate,
   allowLegacyClassical = false, classicalDeadlines, classicalCoverage,
-  historicalS2,
+  historicalS2, statusReference,
   } = options;
   requireThat(integer(stateTime) && integer(knowledgeTime) && stateTime <= knowledgeTime, 'MDOC_VALIDATION_TIME');
   const { classicalDeadlines: deadlines, classicalCoverage: coverage } =
@@ -359,7 +398,10 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
   const validated = issuerSignedAt(credential, { issuerKey, certificate, docType, allowPartial: false,
     allowSingleCertificateArray: profileID !== BASE_PROFILE }, stateTime, selectedBytes);
   requireThat(validated.certificateBound, 'MDOC_CERTIFICATE_BINDING_REQUIRED');
-  requireThat(!validated.mso.has('status'), 'MDOC_MSO_STATUS_UNSUPPORTED', 'UNSUPPORTED');
+  // Only the caller selects the MSO reference, and only for v3.
+  const msoReference = statusReference === 'MSO' && profileID === BASE_PROFILE;
+  requireThat(statusReference === undefined || msoReference, 'MDOC_STATUS_REFERENCE_MODE', 'UNSUPPORTED');
+  requireThat(msoReference || !validated.mso.has('status'), 'MDOC_MSO_STATUS_UNSUPPORTED', 'UNSUPPORTED');
   const claims = validated.claims.get(namespace);
   requireThat(claims instanceof Map, 'MDOC_SIGNING_NAMESPACE');
   for (const name of ['subject_id', 'credential_id']) requireThat(Buffer.isBuffer(claims.get(name)) && claims.get(name).length === 32, 'MDOC_IDENTIFIER');
@@ -410,17 +452,16 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
   requireThat(issuerPathKeys.every(value =>
     !same(keyBytes, value) && (!pqProfile || !same(holderKeyBytes, value))),
   'MDOC_KEY_ROLE_COLLISION');
-  const status = claims.get('status');
-  fields(status, ['status_list']);
-  const reference = status.get('status_list');
-  // Token Status List draft 22 section 6.3: StatusListInfo must contain at least uri and idx.
-  requireThat(reference instanceof Map && reference.has('uri') && reference.has('idx'), 'MDOC_FIELDS');
-  const referenceURI = reference.get('uri');
-  let uri;
-  try { uri = new URL(referenceURI); } catch { requireThat(false, 'MDOC_STATUS_REFERENCE'); }
-  requireThat(typeof referenceURI === 'string' && uri.protocol === 'https:' &&
-    !uri.username && !uri.password && !uri.hash && (!pqProfile || !referenceURI.includes('#')) &&
-    uri.href === referenceURI && integer(reference.get('idx')), 'MDOC_STATUS_REFERENCE');
+  let reference;
+  if (msoReference) reference = msoStatusReference(validated.mso.get('status'), claims.has('status'));
+  else {
+    const status = claims.get('status');
+    fields(status, ['status_list']);
+    const info = status.get('status_list');
+    // Token Status List draft 22 section 6.3: StatusListInfo must contain at least uri and idx.
+    requireThat(info instanceof Map && info.has('uri') && info.has('idx'), 'MDOC_FIELDS');
+    reference = statusListReference(info.get('uri'), info.get('idx'), pqProfile);
+  }
   const common = { issuer: claims.get('issuer'), docType, namespace, profileID, documentKeyMode, purpose: 'DOCUMENT_SIGN',
     statusAlgorithm: pqProfile ? 'ML-DSA-65' : 'ES256', stateTime, knowledgeTime };
   // Invalid evidence above takes precedence; no policy sees a path with unprocessed critical semantics.
@@ -433,7 +474,7 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
       validFrom: validated.validity.validFrom, validUntil: validated.validity.validUntil } } : {}),
     credentialID: ownedBytes(claims.get('credential_id')) }, 'MDOC_ISSUER_AUTHORIZATION');
   requireThat(authorization.overall === 'VALID', 'MDOC_ISSUER_AUTHORIZATION', authorization.overall);
-  const statusRequest = { ...common, reference: { uri: reference.get('uri'), idx: reference.get('idx') }, credentialID: ownedBytes(claims.get('credential_id')), certificate: ownedBytes(validated.certificateBytes),
+  const statusRequest = { ...common, reference: { uri: reference.uri, idx: reference.idx }, credentialID: ownedBytes(claims.get('credential_id')), certificate: ownedBytes(validated.certificateBytes),
     ...(pqPath ? { documentPublicKey: ownedBytes(keyBytes),
       holderPublicKey: ownedBytes(holderKeyBytes) } : {}),
     ...(pqPath ? { certificateChain: pqPath.path.map(ownedBytes) } : {}),
@@ -448,7 +489,7 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
   if (deferredV2 && decision.verifiedSignature) {
     const statusAuthorization = externalDecision(authorizeStatusIssuer, {
       issuer: claims.get('issuer'), profileID, purpose: 'STATUS_SIGN',
-      uri: reference.get('uri'), certificate: ownedBytes(validated.certificateBytes),
+      uri: reference.uri, certificate: ownedBytes(validated.certificateBytes),
       signatureHash: decision.verifiedSignature.signatureHash,
       stateTime, knowledgeTime, tokenTimes: decision.tokenTimes,
     }, 'MDOC_STATUS_ISSUER_AUTHORIZATION');
@@ -577,7 +618,7 @@ export function verifySignedDocument(document, signature, credential, options) {
       throw new Error('Configured issuer key differs from exported key');
     const { docType, namespace, profileID, documentKeyMode, authorizeIssuer,
       resolveStatus, stateTime, knowledgeTime, allowLegacyClassical,
-      classicalDeadlines, classicalCoverage, historicalS2 } = options;
+      classicalDeadlines, classicalCoverage, historicalS2, statusReference } = options;
     const authorizeStatusIssuer = historicalS2 === 'DEFERRED_V2' && resolveStatus === undefined &&
       allowLegacyClassical === true && isLegacyClassicalProfile(profileID ?? BASE_PROFILE) ?
       options.authorizeStatusIssuer : undefined;
@@ -586,7 +627,7 @@ export function verifySignedDocument(document, signature, credential, options) {
       statusEvidence: retainedStatus, docType, namespace, profileID,
       documentKeyMode, authorizeIssuer, resolveStatus, stateTime,
       knowledgeTime, allowLegacyClassical, classicalDeadlines, classicalCoverage,
-      historicalS2, authorizeStatusIssuer };
+      historicalS2, authorizeStatusIssuer, statusReference };
   } catch { throw new Error('Untrusted document inputs could not be copied'); }
   // Validate the S2 options and fix the deadline table before any callback can alter the caller's object.
   Object.assign(retainedOptions, selectClassicalOptions(retainedOptions));
