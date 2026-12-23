@@ -42,6 +42,19 @@ function selectedPublicKey(value) {
     key.export({ type: 'spki', format: 'der' }).equals(bytes));
   return bytes;
 }
+// The entry and lookup of a one-bit status list, shared by its JWT and CWT forms.
+export function statusListIndex({ idx }) {
+  insist(Number.isSafeInteger(idx) && idx >= 0);
+  return idx;
+}
+export function statusListBit(compressed, index) {
+  const inflated = inflateSync(compressed,
+    { maxOutputLength: MAX_LIST_BYTES, info: true });
+  insist(inflated.engine.bytesWritten === compressed.length);
+  const list = inflated.buffer;
+  insist(index < list.length * 8);
+  return (list[index >> 3] & (1 << (index & 7))) !== 0;
+}
 const verifiedBy = certificate => (signed, signature) => {
   insist(signature.length === ML_DSA_65_SIGNATURE_BYTES);
   const key = certificate.publicKey;
@@ -55,7 +68,8 @@ const verifiedBy = certificate => (signed, signature) => {
 //   open(evidence, verified) checks the headers, passes the signed bytes and the
 //                            signature to verified, then returns the claims under
 //                            their JWT names
-//   compressedList(value)    returns the zlib bytes of a selected one-bit list
+//   entry(reference)         returns the checked list entry that the reference names
+//   revoked(claims, entry)   returns whether the authenticated list revokes that entry
 //   certificateChain(evidence) optionally returns the certificates that the token names,
 //                            leaf first; a format without it refuses certificateSource
 //   referenceTrustPoint      true when a certificate in the reference may be the trust point
@@ -66,9 +80,8 @@ export function evaluateStatusToken(format, request, options) {
     const missing = suppliedEvidence === undefined || suppliedEvidence === null;
     const evidence = missing ? undefined : format.admit(suppliedEvidence);
     insist(object(reference));
-    const referenceURI = reference.uri, index = reference.idx, referenceCertificate = reference.certificate;
-    insist(typeof referenceURI === 'string' && referenceURI === selectedURI &&
-      Number.isSafeInteger(index) && index >= 0);
+    const referenceURI = reference.uri, entry = format.entry(reference), referenceCertificate = reference.certificate;
+    insist(typeof referenceURI === 'string' && referenceURI === selectedURI);
     const uri = new URL(selectedURI);
     insist(uri.protocol === 'https:' && !uri.username && !uri.password &&
       !uri.hash && !selectedURI.includes('#') && uri.href === selectedURI);
@@ -233,16 +246,10 @@ export function evaluateStatusToken(format, request, options) {
         } : {}),
       }) === true);
     }
-    const compressed = format.compressedList(claims.status_list);
-    const inflated = inflateSync(compressed,
-      { maxOutputLength: MAX_LIST_BYTES, info: true });
-    insist(inflated.engine.bytesWritten === compressed.length);
-    const list = inflated.buffer;
-    insist(index < list.length * 8);
+    const revoked = format.revoked(claims, entry);
     if (knowledgeTime >= claims.exp || knowledgeTime - claims.iat >= claims.ttl)
       return decision('STALE');
     if (stateTime < claims.iat || stateTime >= claims.exp) return decision('UNKNOWN');
-    return decision(list[index >> 3] & (1 << (index & 7)) ?
-      'REVOKED' : 'GOOD', 'ML-DSA-65');
+    return decision(revoked ? 'REVOKED' : 'GOOD', 'ML-DSA-65');
   } catch { return decision('INVALID'); }
 }

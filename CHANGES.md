@@ -2,6 +2,13 @@
 
 Each section describes one public snapshot, newest first, and lists what a consumer sees.
 
+## Draft 01 snapshot: identifier list from the MSO
+
+- The complete v3 entries accept `statusReference: 'MSO_IDENTIFIER_LIST'`, which reads `identifier_list` from the MSO `status` and gives `resolveStatus` a `reference` with `uri` and `id` instead of `idx`; results with the other values do not change.
+- `verifyPqIdentifierListCwt` in `reference/pq-identifier-list-cwt.mjs` is a new entry for ML-DSA-65 identifier list tokens; call it from `resolveStatus` with that option. It has the options of `verifyPqStatusCwt`, and `statusTrustPoint: 'MSO'` applies to both mechanisms.
+- An identifier list past 2 MiB or 100,000 CBOR data items is `INVALID` for every credential that names it, so an issuer must divide the list before that.
+- `decode` accepts `byteStringKeysAt`, the path of the one map that may have byte string keys; without it, such keys stay refused.
+
 ## Draft 01 snapshot: status certificate from x5chain and trust point from the MSO
 
 - `externalStatusIssuer` accepts `certificateSource: 'x5chain'` for `verifyPqStatusCwt`, which takes the status certificate from the protected `x5chain` header instead of `certificate`; results without the option do not change.

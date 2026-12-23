@@ -61,36 +61,51 @@ function hasUnselectedMember(value, required, optional = []) {
     [...value.keys()].every(key => typeof key === 'string'), 'MDOC_FIELDS');
   return [...value.keys()].some(key => ![...required, ...optional].includes(key));
 }
-function statusListReference(uri, idx, refuseFragment = true) {
+function requireStatusURI(uri, refuseFragment = true) {
   let parsed;
   try { parsed = new URL(uri); } catch { requireThat(false, 'MDOC_STATUS_REFERENCE'); }
   requireThat(typeof uri === 'string' && parsed.protocol === 'https:' &&
     !parsed.username && !parsed.password && !parsed.hash && (!refuseFragment || !uri.includes('#')) &&
-    parsed.href === uri && integer(idx), 'MDOC_STATUS_REFERENCE');
+    parsed.href === uri, 'MDOC_STATUS_REFERENCE');
+}
+function statusListReference(uri, idx, refuseFragment = true) {
+  requireStatusURI(uri, refuseFragment);
+  requireThat(integer(idx), 'MDOC_STATUS_REFERENCE');
   return { uri, idx };
 }
-// The caller selected the MSO as the only place of the status reference. Shape errors come before
+const MSO_MECHANISMS = new Map([['MSO', 'status_list'], ['MSO_IDENTIFIER_LIST', 'identifier_list']]);
+// The caller selected one mechanism in the MSO as the only status reference. Shape errors come before
 // members that this profile does not select, and no signed reference is left unread. The caller
 // selects separately whether a certificate may name the trust point of the list signer.
-function msoStatusReference(status, namespaceStatus, trustPoint) {
-  let unselected = hasUnselectedMember(status, [], ['status_list']);
+function msoStatusReference(status, namespaceStatus, mechanism, trustPoint) {
+  let unselected = hasUnselectedMember(status, [], [mechanism]);
   requireThat(status.size > 0, 'MDOC_FIELDS');
   const requireCertificateShape = info =>
     requireThat(!info.has('certificate') || Buffer.isBuffer(info.get('certificate')), 'MDOC_FIELDS');
-  if (status.has('identifier_list')) {
-    const info = status.get('identifier_list');
-    hasUnselectedMember(info, ['id', 'uri']);
-    requireThat(Buffer.isBuffer(info.get('id')) && typeof info.get('uri') === 'string', 'MDOC_FIELDS');
-    requireCertificateShape(info);
-  }
+  const optional = trustPoint ? ['certificate'] : [];
   let reference;
+  if (status.has('identifier_list')) {
+    const info = status.get('identifier_list'), id = info instanceof Map ? info.get('id') : undefined;
+    const others = hasUnselectedMember(info, ['id', 'uri'], optional), uri = info.get('uri');
+    requireThat(Buffer.isBuffer(id) && typeof uri === 'string', 'MDOC_FIELDS');
+    requireCertificateShape(info);
+    if (mechanism === 'identifier_list') {
+      unselected = others || unselected;
+      requireStatusURI(uri);
+      requireThat(id.length > 0, 'MDOC_STATUS_REFERENCE');
+      reference = { uri, id };
+    }
+  }
   if (status.has('status_list')) {
     const info = status.get('status_list');
-    unselected = hasUnselectedMember(info, ['uri', 'idx'], trustPoint ? ['certificate'] : []) || unselected;
+    unselected = hasUnselectedMember(info, ['uri', 'idx'], optional) || unselected;
     requireCertificateShape(info);
-    reference = { ...statusListReference(info.get('uri'), info.get('idx')),
-      ...(info.has('certificate') ? { certificate: info.get('certificate') } : {}) };
+    const uri = info.get('uri'), idx = info.get('idx');
+    if (mechanism === 'status_list') reference = statusListReference(uri, idx);
+    else requireThat(typeof uri === 'string' && (Number.isInteger(idx) || typeof idx === 'bigint'), 'MDOC_FIELDS');
   }
+  const selected = status.get(mechanism);
+  if (selected?.has('certificate')) reference.certificate = selected.get('certificate');
   requireThat(!unselected, 'MDOC_MSO_STATUS_UNSUPPORTED', 'UNSUPPORTED');
   requireThat(!namespaceStatus, 'MDOC_STATUS_REFERENCE_DUPLICATE', 'UNSUPPORTED');
   return reference;
@@ -400,8 +415,9 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
   const validated = issuerSignedAt(credential, { issuerKey, certificate, docType, allowPartial: false,
     allowSingleCertificateArray: profileID !== BASE_PROFILE }, stateTime, selectedBytes);
   requireThat(validated.certificateBound, 'MDOC_CERTIFICATE_BINDING_REQUIRED');
-  // Only the caller selects the MSO reference, and only for v3.
-  const msoReference = statusReference === 'MSO' && profileID === BASE_PROFILE;
+  // Only the caller selects the MSO reference and its mechanism, and only for v3.
+  const msoMechanism = profileID === BASE_PROFILE ? MSO_MECHANISMS.get(statusReference) : undefined;
+  const msoReference = msoMechanism !== undefined;
   requireThat(statusReference === undefined || msoReference, 'MDOC_STATUS_REFERENCE_MODE', 'UNSUPPORTED');
   const msoTrustPoint = statusTrustPoint === 'MSO' && msoReference;
   requireThat(statusTrustPoint === undefined || msoTrustPoint, 'MDOC_STATUS_TRUST_POINT_MODE', 'UNSUPPORTED');
@@ -457,7 +473,7 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
     !same(keyBytes, value) && (!pqProfile || !same(holderKeyBytes, value))),
   'MDOC_KEY_ROLE_COLLISION');
   let reference;
-  if (msoReference) reference = msoStatusReference(validated.mso.get('status'), claims.has('status'), msoTrustPoint);
+  if (msoReference) reference = msoStatusReference(validated.mso.get('status'), claims.has('status'), msoMechanism, msoTrustPoint);
   else {
     const status = claims.get('status');
     fields(status, ['status_list']);
@@ -478,7 +494,8 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
       validFrom: validated.validity.validFrom, validUntil: validated.validity.validUntil } } : {}),
     credentialID: ownedBytes(claims.get('credential_id')) }, 'MDOC_ISSUER_AUTHORIZATION');
   requireThat(authorization.overall === 'VALID', 'MDOC_ISSUER_AUTHORIZATION', authorization.overall);
-  const statusRequest = { ...common, reference: { uri: reference.uri, idx: reference.idx,
+  const statusRequest = { ...common, reference: { uri: reference.uri,
+    ...(reference.id ? { id: ownedBytes(reference.id) } : { idx: reference.idx }),
     ...(reference.certificate ? { certificate: ownedBytes(reference.certificate) } : {}) }, credentialID: ownedBytes(claims.get('credential_id')), certificate: ownedBytes(validated.certificateBytes),
     ...(pqPath ? { documentPublicKey: ownedBytes(keyBytes),
       holderPublicKey: ownedBytes(holderKeyBytes) } : {}),
