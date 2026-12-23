@@ -1,4 +1,4 @@
-import { insist, object, evaluateStatusToken, statusListBit, statusListIndex } from './pq-status-list.mjs';
+import { insist, object, evaluateStatusToken, statusListIndex, statusListValue } from './pq-status-list.mjs';
 
 const MAX_TOKEN_CHARS = 2 * 1024 * 1024;
 
@@ -98,9 +98,10 @@ const jwtFormat = {
     return uniqueJson(base64url(parts[1]));
   },
   entry: statusListIndex,
-  revoked({ status_list: value }, index) {
-    insist(object(value) && value.bits === 1);
-    return statusListBit(base64url(value.lst), index);
+  statusTypes: true,
+  value({ status_list: list }, index, widths) {
+    insist(object(list) && widths.includes(list.bits));
+    return statusListValue(base64url(list.lst), index, list.bits);
   },
 };
 

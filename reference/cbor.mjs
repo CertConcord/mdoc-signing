@@ -291,7 +291,7 @@ export function coseKey(jwk) {
 export function coseJWK(key) {
   if (get(key, 1) === 7) {
     const algorithm = get(key, 3);
-    const name = { '-49': 'ML-DSA-65', '-50': 'ML-DSA-87' }[algorithm];
+    const name = algorithm === -49 ? 'ML-DSA-65' : algorithm === -50 ? 'ML-DSA-87' : undefined;
     const pub = get(key, -1);
     requireThat(name && key.size === 3 && types.isUint8Array(pub) && !key.has(-2), 'COSE_KEY');
     const jwk = { kty: 'AKP', alg: name, pub: nativeUint8Copy(pub).toString('base64url') };

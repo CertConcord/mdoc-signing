@@ -24,8 +24,8 @@ const identifierListFormat = cwtListFormat({
     return nativeUint8Copy(id);
   },
   // Presence alone revokes. The value of an entry has no selected meaning.
-  revoked({ list }, id) {
-    return [...list.keys()].some(identifier => identifier.equals(id));
+  value({ list }, id) {
+    return [...list.keys()].some(identifier => identifier.equals(id)) ? 1 : 0;
   },
 });
 

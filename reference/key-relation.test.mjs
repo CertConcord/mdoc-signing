@@ -13,3 +13,8 @@ test('personal certificate key modes enforce their distinct authority',()=>{
   assert.throws(()=>validate('INDEPENDENT_PQ',other,holder),{code:'DOCUMENT_INDEPENDENT_PQ_KEY'});
   assert.throws(()=>validate('UNDECLARED',holder,holder),{code:'DOCUMENT_KEY_MODE'});
 });
+test('a mode that names an object member gives the string reason of an unknown mode',()=>{
+  const holder=key('ec');
+  for (const mode of ['constructor','__proto__','toString','hasOwnProperty','',undefined,null,['DEVICE_KEY']])
+    assert.throws(()=>validate(mode,holder,holder),{code:'DOCUMENT_KEY_MODE',overall:'INVALID'});
+});

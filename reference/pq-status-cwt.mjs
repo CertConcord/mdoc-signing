@@ -1,7 +1,7 @@
 import { types } from 'node:util';
 import { decode, encode, Tag } from './cbor.mjs';
 import { intrinsicUint8View, isNativeBuffer, nativeUint8Copy } from './native-bytes.mjs';
-import { evaluateStatusToken, insist, statusListBit, statusListIndex } from './pq-status-list.mjs';
+import { evaluateStatusToken, insist, statusListIndex, statusListValue } from './pq-status-list.mjs';
 
 const MAX_TOKEN_BYTES = 2 * 1024 * 1024;
 const COSE_SIGN1 = 18;
@@ -30,9 +30,10 @@ function readMessage(evidence, mediaTypes) {
 
 // Build a format for evaluateStatusToken from the parts that differ between the CWT lists:
 // their media types, the decoder options, the check of the list claim, and the lookup.
-export const cwtListFormat = ({ mediaTypes, decoding, list, entry, revoked }) => ({
+export const cwtListFormat = ({ mediaTypes, decoding, list, entry, value, statusTypes }) => ({
   entry,
-  revoked,
+  value,
+  statusTypes,
   referenceTrustPoint: true,
   admit(evidence) {
     const view = intrinsicUint8View(evidence);
@@ -59,9 +60,10 @@ const statusListFormat = cwtListFormat({
   mediaTypes: STATUS_LIST_TYPES,
   list: set => set.get(STATUS_LIST),
   entry: statusListIndex,
-  revoked({ list }, index) {
-    insist(types.isMap(list) && list.get('bits') === 1 && isNativeBuffer(list.get('lst')));
-    return statusListBit(list.get('lst'), index);
+  statusTypes: true,
+  value({ list }, index, widths) {
+    insist(types.isMap(list) && widths.includes(list.get('bits')) && isNativeBuffer(list.get('lst')));
+    return statusListValue(list.get('lst'), index, list.get('bits'));
   },
 });
 

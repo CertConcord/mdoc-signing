@@ -517,7 +517,7 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
       validFrom: validated.validity.validFrom, validUntil: validated.validity.validUntil } } : {}),
     credentialID: ownedBytes(claims.get('credential_id')) }, 'MDOC_ISSUER_AUTHORIZATION');
   requireThat(authorization.overall === 'VALID', 'MDOC_ISSUER_AUTHORIZATION', authorization.overall);
-  const statusRequest = { ...common, reference: { uri: reference.uri,
+  const statusRequest = { ...common, ...(msoMechanism === 'status_list' ? { statusReference } : {}), reference: { uri: reference.uri,
     ...(reference.id ? { id: ownedBytes(reference.id) } : { idx: reference.idx }),
     ...(reference.certificate ? { certificate: ownedBytes(reference.certificate) } : {}) }, credentialID: ownedBytes(claims.get('credential_id')), certificate: ownedBytes(validated.certificateBytes),
     ...(pqPath ? { documentPublicKey: ownedBytes(keyBytes),
@@ -527,7 +527,7 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
     evidence: retainedStatusEvidence };
   const decision = deferredV2 ? verifyLegacyStatusToken(statusRequest) :
     externalDecision(resolveStatus, statusRequest, 'MDOC_STATUS');
-  const outcomes = { GOOD: 'VALID', REVOKED: 'INVALID', INVALID: 'INVALID', STALE: 'INDETERMINATE', MISSING: 'INDETERMINATE', UNKNOWN: 'INDETERMINATE', CONFLICTING: 'INDETERMINATE', UNSUPPORTED: 'UNSUPPORTED' };
+  const outcomes = { GOOD: 'VALID', REVOKED: 'INVALID', INVALID: 'INVALID', STALE: 'INDETERMINATE', MISSING: 'INDETERMINATE', UNKNOWN: 'INDETERMINATE', SUSPENDED: 'INDETERMINATE', CONFLICTING: 'INDETERMINATE', UNSUPPORTED: 'UNSUPPORTED' };
   requireThat(typeof decision.status === 'string' && Object.hasOwn(outcomes, decision.status) &&
     outcomes[decision.status] === decision.overall, 'MDOC_STATUS_RESULT');
   if (pqProfile && decision.status === 'GOOD') requireThat(decision.algorithm === 'ML-DSA-65', 'MDOC_PQC_STATUS_REQUIRED');

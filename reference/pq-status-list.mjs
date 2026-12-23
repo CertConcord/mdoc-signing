@@ -9,13 +9,15 @@ const ML_DSA_65_SIGNATURE_BYTES = 3309;
 const decision = (status, algorithm) => ({
   status,
   overall: { GOOD: 'VALID', REVOKED: 'INVALID', INVALID: 'INVALID',
-    STALE: 'INDETERMINATE', MISSING: 'INDETERMINATE', UNKNOWN: 'INDETERMINATE',
+    STALE: 'INDETERMINATE', MISSING: 'INDETERMINATE', UNKNOWN: 'INDETERMINATE', SUSPENDED: 'INDETERMINATE',
     UNSUPPORTED: 'UNSUPPORTED' }[status],
   ...(algorithm ? { algorithm } : {}),
 });
 export const insist = condition => { if (!condition) throw new Error('Invalid selected status token'); };
 const safeTime = value => Number.isSafeInteger(value) && value >= 0;
 export const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+// Registered Status Types. Every other value is application-specific or reserved.
+const STATUS_TYPES = ['GOOD', 'REVOKED', 'SUSPENDED'];
 const STATUS_SIGNING_EKU = '1.3.6.1.5.5.7.3.45';
 const DOCUMENT_SIGNING_EKU = '1.0.18013.5.1.2';
 const MAX_CERTIFICATE_BYTES = 8 * 1024 * 1024;
@@ -42,18 +44,19 @@ function selectedPublicKey(value) {
     key.export({ type: 'spki', format: 'der' }).equals(bytes));
   return bytes;
 }
-// The entry and lookup of a one-bit status list, shared by its JWT and CWT forms.
+// The entry and lookup of a status list, shared by its JWT and CWT forms.
 export function statusListIndex({ idx }) {
   insist(Number.isSafeInteger(idx) && idx >= 0);
   return idx;
 }
-export function statusListBit(compressed, index) {
+export function statusListValue(compressed, index, bits) {
   const inflated = inflateSync(compressed,
     { maxOutputLength: MAX_LIST_BYTES, info: true });
   insist(inflated.engine.bytesWritten === compressed.length);
   const list = inflated.buffer;
-  insist(index < list.length * 8);
-  return (list[index >> 3] & (1 << (index & 7))) !== 0;
+  const perByte = 8 / bits;
+  insist(index < list.length * perByte);
+  return (list[Math.floor(index / perByte)] >> (index % perByte * bits)) & ((1 << bits) - 1);
 }
 const verifiedBy = certificate => (signed, signature) => {
   insist(signature.length === ML_DSA_65_SIGNATURE_BYTES);
@@ -69,14 +72,20 @@ const verifiedBy = certificate => (signed, signature) => {
 //                            signature to verified, then returns the claims under
 //                            their JWT names
 //   entry(reference)         returns the checked list entry that the reference names
-//   revoked(claims, entry)   returns whether the authenticated list revokes that entry
+//   value(claims, entry, widths) returns the Status Type value of that entry in the
+//                            authenticated list; widths are the admitted bits values
+//   statusTypes              true when the caller may select the registered Status Types
 //   certificateChain(evidence) optionally returns the certificates that the token names,
 //                            leaf first; a format without it refuses certificateSource
 //   referenceTrustPoint      true when a certificate in the reference may be the trust point
 export function evaluateStatusToken(format, request, options) {
   try {
-    const selectedURI = options.selectedURI;
-    const { evidence: suppliedEvidence, reference, stateTime, knowledgeTime, statusAlgorithm } = request;
+    const { selectedURI, statusTypes } = options;
+    insist(statusTypes === undefined || (statusTypes === 'REGISTERED' && format.statusTypes === true));
+    const { evidence: suppliedEvidence, reference, stateTime, knowledgeTime, statusAlgorithm, statusReference } = request;
+    // The WG10 text fixes one bit for a list that the MSO names, whatever the caller selects.
+    insist(statusReference === undefined || statusReference === 'MSO');
+    const widths = statusTypes === undefined || statusReference === 'MSO' ? [1] : [1, 2, 4, 8];
     const missing = suppliedEvidence === undefined || suppliedEvidence === null;
     const evidence = missing ? undefined : format.admit(suppliedEvidence);
     insist(object(reference));
@@ -246,10 +255,10 @@ export function evaluateStatusToken(format, request, options) {
         } : {}),
       }) === true);
     }
-    const revoked = format.revoked(claims, entry);
+    const status = STATUS_TYPES[format.value(claims, entry, widths)];
     if (knowledgeTime >= claims.exp || knowledgeTime - claims.iat >= claims.ttl)
       return decision('STALE');
     if (stateTime < claims.iat || stateTime >= claims.exp) return decision('UNKNOWN');
-    return decision(revoked ? 'REVOKED' : 'GOOD', 'ML-DSA-65');
+    return status === undefined ? decision('UNSUPPORTED') : decision(status, 'ML-DSA-65');
   } catch { return decision('INVALID'); }
 }

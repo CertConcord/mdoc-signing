@@ -2,6 +2,16 @@
 
 Each section describes one public snapshot, newest first, and lists what a consumer sees.
 
+## Draft 01 snapshot: status types and device key algorithm
+
+- `verifyPqStatusToken` and `verifyPqStatusCwt` accept `statusTypes: 'REGISTERED'`, which admits lists with 2, 4 or 8 bits per entry; results without the option do not change.
+- `SUSPENDED` is a new status with the overall result `INDETERMINATE` and the reason `MDOC_STATUS_SUSPENDED`; a `resolveStatus` callback may also return it. Do not discard the signature because of it, and do not accept it.
+- With the option, application-specific and reserved values are `UNSUPPORTED`.
+- With `statusReference: 'MSO'`, the status request also has `statusReference: 'MSO'`, and the status entries then accept only one bit per entry; a callback with its own list check must apply the same rule.
+- `verifyPqIdentifierListCwt` returns `INVALID` when it receives `statusTypes`.
+- An MSO `deviceKey` whose `alg` is the text string, byte string or array form of -49 or -50 is now `INVALID` (`COSE_KEY`); before, it was read as ML-DSA-65 or ML-DSA-87. An issuer that writes the CBOR integer is not affected.
+- `documentKeyRelation` now gives the reason `DOCUMENT_KEY_MODE` for every mode that is not one of the three exact strings; before, a mode such as `constructor` gave a reason that was not a string.
+
 ## Draft 01 snapshot: holder approval of the document signature input
 
 - The complete v3 presentation entries accept `holderApproval: 'DOCUMENT_SIGNATURE_INPUT'`, which requires the holder key to sign the SHA-512 of the document signature input in `DeviceSigned`; results without the option do not change.
