@@ -141,7 +141,7 @@ The direct selected-token helper checks the selected HTTPS URI, matching referen
 
 `verifyPqStatusCwt` verifies the same status list in CWT form. The caller selects the format by calling that entry from `resolveStatus`; the credential, the token content and a failed check never select it, and neither entry falls back to the other. A JWT string given to the CWT entry, or CWT bytes given to the JWT entry, is `INVALID`. Both entries share the certificate, role, authority, time, list and result rules of this section, including both external status issuer modes, so only the token encoding differs. Evidence is a native byte view of at most 2 MiB. The profile ID and the status reference in the credential are the same for both forms.
 
-[Token Status List draft 22 §5.2](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-status-list-22#section-5.2) requires a COSE_Sign1 (tag 18) or COSE_Mac0 (tag 17) message without the CWT tag 61, the type in the protected header, and the claims `sub` (2), `iat` (6) and `status_list` (65533). The protected `typ` ([RFC 9596](https://www.rfc-editor.org/rfc/rfc9596.html), label 16) is `application/statuslist+cwt` or its registered [CoAP Content-Format](https://www.iana.org/assignments/core-parameters/core-parameters.xhtml#content-formats) 279, and the protected `alg` is -49, ML-DSA-65 in RFC 9964. The signature covers the received protected bytes and payload with empty external AAD. `sub` must equal the selected list URI, and an index past the end of the list is refused, as §8.3 requires. `kid`, `x5chain` and other header parameters never select a key: the selected certificate alone supplies it.
+[Token Status List draft 22 §5.2](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-status-list-22#section-5.2) requires a COSE_Sign1 (tag 18) or COSE_Mac0 (tag 17) message without the CWT tag 61, the type in the protected header, and the claims `sub` (2), `iat` (6) and `status_list` (65533). The protected `typ` ([RFC 9596](https://www.rfc-editor.org/rfc/rfc9596.html), label 16) is `application/statuslist+cwt` or its registered [CoAP Content-Format](https://www.iana.org/assignments/core-parameters/core-parameters.xhtml#content-formats) 279, and the protected `alg` is -49, ML-DSA-65 in RFC 9964. The signature covers the received protected bytes and payload with empty external AAD. `sub` must equal the selected list URI, and an index past the end of the list is refused, as §8.3 requires. `kid`, `x5chain` and other header parameters do not select a key: the selected certificate alone supplies it. The only exception is the explicit `certificateSource` option below.
 
 The following rules are choices of this profile and are stricter than those texts:
 
@@ -160,6 +160,27 @@ The reference CBOR decoder is also narrower than CBOR. It admits integers, byte 
 
 [Signed CWT status vectors](vectors/pq-status-cwt.json) cover these rules, the time boundaries and both external modes through both complete entries. This form is not the MSO revocation mechanism of ISO/IEC 18013-5, and no conformance to that standard is claimed.
 
+In both external status issuer modes the caller normally supplies the status certificate. For a CWT token it can instead set `certificateSource: 'x5chain'` in `externalStatusIssuer` and leave out `certificate`. The verifier then takes one candidate leaf certificate from the protected `x5chain` header (label 33). The caller still selects the root, the shared intermediate, both issuer identities and the `authorize` function, and every certificate, key, time, signature and claim check of the selected mode applies to the candidate. Without the option, `x5chain` stays unread and all results are unchanged.
+
+[Token Status List draft 22 §11.3](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-status-list-22#section-11.3) leaves key resolution to the profile. The [public WG10 working text](sources.json) §12.3.6 requires `x5chain` in the protected header of the list token. [RFC 9360 §2](https://www.rfc-editor.org/rfc/rfc9360.html#section-2) also allows the unprotected header; this profile requires the protected one. With the option, the results of the status verifier are:
+
+| Input | Result |
+|---|---|
+| `certificate` is also supplied, or the option has another value | `INVALID` |
+| `x5chain` is absent or only in the unprotected header | `INVALID` |
+| `x5chain` is not a byte string or an array of two or more byte strings, a value is not exactly one DER certificate, or an array holds one certificate | `INVALID` |
+| A well-formed array of two or more certificates, with a token signature that verifies with the first one | `UNSUPPORTED` |
+| The same array with a signature that does not verify | `INVALID` |
+| The certificate is not issued directly by the selected root or shared intermediate, lacks the status-signing EKU, is outside its validity period, or reuses a key of another role | `INVALID` |
+| The certificate has an unrecognized critical extension | `UNSUPPORTED` |
+| The signature does not verify with the certificate, or `authorize` does not return `true` | `INVALID` |
+
+A single leaf is enough because in both modes the certificate that issued the document signer also issues the status certificate. `authorize` runs only after the certificate path, the signature and the claims are accepted; no earlier refusal calls it. Its request then has the additional member `certificateSource` with the value `x5chain`, next to the received `statusCertificate`.
+
+The option gives `authorize` more to decide. This component does not check revocation of the status certificate. A caller that supplies the certificate can withdraw it by no longer supplying it. With the option, every unexpired status-signing certificate under the selected CA reaches `authorize`, including a revoked or replaced one. A function that always returns `true` is therefore not sufficient: it must decide from the received certificate whether that certificate may sign the list at the token's `iat`. `x5t` and `kid` stay unread, so an `x5t` that does not match the leaf changes nothing. The JWT entry does not support the option and returns `INVALID` when it is present.
+
+[Signed x5chain vectors](vectors/pq-status-x5chain.json) record each result and the number of `authorize` calls through both complete entries, in both modes.
+
 The complete v3 entries can instead read the reference from the MSO. The caller selects this with `statusReference: 'MSO'`; the credential never selects it. Without the option, every result stays the same and an MSO `status` is `UNSUPPORTED` (`MDOC_MSO_STATUS_UNSUPPORTED`). With it, `uri` and `idx` come only from `status_list` in the MSO `status`, follow the URI and index rules above and reach `resolveStatus` in the same request, so both token forms and all status issuer modes apply. A credential without an MSO `status` is `INVALID`; the namespace item is not a fallback. Any other option value, or the option with a v2 profile, is `UNSUPPORTED` (`MDOC_STATUS_REFERENCE_MODE`). `issueIssuerSigned` writes such a reference when the caller passes `statusList` with `uri` and `idx`.
 
 [Token Status List draft 22 §6.3](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-status-list-22#section-6.3) defines the reference for COSE-based tokens and names ISO mdoc as one of them. The [public WG10 working text](sources.json) §12.3.4 and §12.3.6 places it in the optional MSO `status`. That text is a public working draft, not the published standard. With the option, the results are:
@@ -168,15 +189,34 @@ The complete v3 entries can instead read the reference from the MSO. The caller 
 |---|---|
 | `status` is absent, empty, not a map or has a label that is not text; `status_list` is not a map, lacks `uri` or `idx`, or has a label that is not text; a malformed `identifier_list` or `certificate` | `INVALID` (`MDOC_FIELDS`) |
 | `uri` or `idx` breaks the rules above | `INVALID` (`MDOC_STATUS_REFERENCE`) |
-| `identifier_list`, alone or next to `status_list`; `certificate` in `status_list`; any unknown text member of `status` or `status_list` | `UNSUPPORTED` (`MDOC_MSO_STATUS_UNSUPPORTED`) |
+| `identifier_list`, alone or next to `status_list`; `certificate` in `status_list` without the trust point option below; any unknown text member of `status` or `status_list` | `UNSUPPORTED` (`MDOC_MSO_STATUS_UNSUPPORTED`) |
 | A `status` item in the signing namespace next to the MSO reference | `UNSUPPORTED` (`MDOC_STATUS_REFERENCE_DUPLICATE`) |
 
 The rows apply in this order, and none of these results reaches a callback. The value of an unknown member or of the namespace item is not checked. Neither upstream text forbids two references; this profile refuses them because it would have to leave one signed reference unread. The namespace form ignores additional `status_list` members, as before. The MSO form refuses them, because the working text gives one of them, `certificate`, a meaning for trust, and ignoring it would hide a signed instruction.
 
+The working text lets the MSO name another CA for the list signer: `certificate` in `status_list` is then the trust point for the `x5chain` of the list. The caller selects this in two places. `statusTrustPoint: 'MSO'` in a complete v3 entry, next to `statusReference: 'MSO'`, puts the signed certificate bytes in `reference.certificate` of the status request. `trustPoint: 'reference'` in `externalStatusIssuer` lets `verifyPqStatusCwt` use them. The status certificate, supplied by the caller or taken from `x5chain`, must then be issued directly by the trust point, and the CA of the document signer no longer matters for it. The document path does not change: it still ends at the selected root. All other checks of the external modes apply. When the reference has no `certificate`, the existing CA rule applies.
+
+| Input | Result |
+|---|---|
+| `statusTrustPoint` has another value, or is used without `statusReference: 'MSO'` | `UNSUPPORTED` (`MDOC_STATUS_TRUST_POINT_MODE`) |
+| The reference has `certificate`, but the verifier did not select it, has no external status issuer or is the JWT entry | `INVALID` |
+| `trustPoint` has another value, or is given to the JWT entry | `INVALID` |
+| The trust point is not exactly one DER certificate, has no ML-DSA-65 key, is not a CA that may sign certificates, or is not valid at the token's `iat` and at `knowledgeTime` | `INVALID` |
+| The trust point has the key of the document signer, the status signer, the document or the holder | `INVALID` |
+| The trust point has the key of the selected root or shared intermediate, but is not that exact certificate | `INVALID` |
+| The status certificate is not issued directly by the trust point, even if the document CA issued it | `INVALID` |
+| The trust point has an unrecognized critical extension | `UNSUPPORTED` |
+
+The trust point need not be self-signed, because the working text asks only for the public key that signed the top `x5chain` certificate. The exact-certificate rule for the key of a selected CA is stricter than the working text. After all these checks, `authorize` receives the trust point as `statusTrustPointCertificate`. The member is absent when the reference names none, so the function can tell the two cases apart.
+
+This option adds a risk. Without it, a forged list needs a certificate from the selected CA. With it, a party that holds only the document signer's private key can name a trust point of its own and approve its own list. `authorize` must therefore decide from the trust point bytes whether this document issuer may delegate to that CA; a function that always returns `true` is not sufficient. This component does not check revocation of the trust point. A `resolveStatus` callback that does not use `verifyPqStatusCwt` must itself use `reference.certificate` as the trust point or refuse the request.
+
+[Signed trust point vectors](vectors/pqc-mso-trust-point.json) record these results, the results without the entry option and the number of `authorize` calls through both complete entries.
+
 The MSO form differs from the working text in these points:
 
-- When `certificate` is present, the working text requires the reader to use it as the trust point for the list signer. This profile does not support that and refuses the credential.
-- When `certificate` is absent, the working text requires the top certificate of the list's `x5chain` to be issued by the certificate that issued the MSO signer. This component does not check that relation from `x5chain`. The caller selects the list certificate, and the external modes check it against the selected root or shared intermediate.
+- When `certificate` is present, the working text requires the reader to use it as the trust point for the list signer. This profile refuses the credential unless the caller selects that use, and then accepts only a status certificate that the trust point issued directly.
+- When `certificate` is absent, the working text requires the top certificate of the list's `x5chain` to be issued by the certificate that issued the MSO signer. By default this component does not read `x5chain`: the caller selects the list certificate, and the external modes check it against the selected root or shared intermediate. With `certificateSource`, the CWT entry applies the same check to one leaf certificate from `x5chain`.
 - The working text lists only classical signature algorithms for the revocation list. This profile accepts only ML-DSA-65.
 - This profile requires `iss` and `ttl` in the list token. A list issued to the working text alone can lack them and is then `INVALID`.
 

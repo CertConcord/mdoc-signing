@@ -98,7 +98,11 @@ The [selected PQ status-token verifier](reference/pq-status-token.mjs) is a sync
 
 The [CWT status entry](reference/pq-status-cwt.mjs) verifies the same list as a COSE_Sign1 token with ML-DSA-65. The application selects it by calling it from its status callback; neither entry falls back to the other. [Signed CWT vectors](vectors/pq-status-cwt.json) cover the headers, signer binding, claims, time boundaries, list limits and both external status issuer modes. The draft lists where the entry is stricter than the Token Status List text and which CBOR forms the decoder admits.
 
+For an external status issuer, the CWT entry can take the status certificate from the protected `x5chain` header with `certificateSource: 'x5chain'`. The root, the identities and the authorization stay with the application, and its `authorize` function must decide from the received certificate. [Signed x5chain vectors](vectors/pq-status-x5chain.json) cover the header forms, the certificate checks and the number of policy calls.
+
 The complete v3 entries read the status reference from the signing namespace. With `statusReference: 'MSO'` they read it from `status_list` in the MSO instead. [Signed MSO status vectors](vectors/pqc-mso-status.json) cover both token forms, all status issuer modes, duplicate references and the MSO members that this profile refuses.
+
+An MSO reference can name another CA for the list signer in `certificate`. To use it, set `statusTrustPoint: 'MSO'` in the complete entry and `trustPoint: 'reference'` in `externalStatusIssuer` for `verifyPqStatusCwt`. The document signer names this CA, so `authorize` must decide from `statusTrustPointCertificate` whether the delegation is allowed. [Signed trust point vectors](vectors/pqc-mso-trust-point.json) cover the certificate checks and the number of policy calls.
 
 In the experimental default PQ status mode, the actual selected JWT signing leaf must be valid at the authenticated `iat`. [Leaf-time vectors](vectors/pq-status-leaf-iat.json) pair ML-DSA-65 signed tokens across the leaf certificate start and end boundaries, with direct, document and presentation outcomes.
 

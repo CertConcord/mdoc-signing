@@ -42,6 +42,11 @@ function selectedPublicKey(value) {
     key.export({ type: 'spki', format: 'der' }).equals(bytes));
   return bytes;
 }
+const verifiedBy = certificate => (signed, signature) => {
+  insist(signature.length === ML_DSA_65_SIGNATURE_BYTES);
+  const key = certificate.publicKey;
+  insist(key.asymmetricKeyType === 'ml-dsa-65' && verify(null, signed, key, signature));
+};
 
 // This synchronous single-token evaluation selects mathematics and historical
 // coverage. A separate status signer requires an explicit external policy.
@@ -51,6 +56,9 @@ function selectedPublicKey(value) {
 //                            signature to verified, then returns the claims under
 //                            their JWT names
 //   compressedList(value)    returns the zlib bytes of a selected one-bit list
+//   certificateChain(evidence) optionally returns the certificates that the token names,
+//                            leaf first; a format without it refuses certificateSource
+//   referenceTrustPoint      true when a certificate in the reference may be the trust point
 export function evaluateStatusToken(format, request, options) {
   try {
     const selectedURI = options.selectedURI;
@@ -58,7 +66,7 @@ export function evaluateStatusToken(format, request, options) {
     const missing = suppliedEvidence === undefined || suppliedEvidence === null;
     const evidence = missing ? undefined : format.admit(suppliedEvidence);
     insist(object(reference));
-    const referenceURI = reference.uri, index = reference.idx;
+    const referenceURI = reference.uri, index = reference.idx, referenceCertificate = reference.certificate;
     insist(typeof referenceURI === 'string' && referenceURI === selectedURI &&
       Number.isSafeInteger(index) && index >= 0);
     const uri = new URL(selectedURI);
@@ -75,10 +83,12 @@ export function evaluateStatusToken(format, request, options) {
     let statusLeaf = documentLeaf;
     let selectedIssuer = selectedURI;
     let external;
+    // A signed trust point is used or refused; no mode ignores it.
+    insist(referenceCertificate === undefined || externalStatusIssuer !== undefined);
     if (externalStatusIssuer !== undefined) {
       insist(object(externalStatusIssuer));
-      const { identity, documentIssuer, certificate: statusCertificate,
-        trustAnchorCertificate, sharedIntermediateCertificate, authorize } = externalStatusIssuer;
+      const { identity, documentIssuer, certificate: statusCertificate, certificateSource,
+        trustAnchorCertificate, sharedIntermediateCertificate, trustPoint, authorize } = externalStatusIssuer;
       insist(typeof identity === 'string' && identity !== selectedURI &&
         identity !== documentIssuer && typeof documentIssuer === 'string' &&
         request.issuer === documentIssuer && typeof authorize === 'function');
@@ -86,9 +96,25 @@ export function evaluateStatusToken(format, request, options) {
       insist(issuerURI.protocol === 'https:' && !issuerURI.username &&
         !issuerURI.password && !issuerURI.hash && !identity.includes('#') &&
         issuerURI.href === identity);
+      insist(trustPoint === undefined ? referenceCertificate === undefined :
+        trustPoint === 'reference' && format.referenceTrustPoint === true);
+      const statusTrustPoint = referenceCertificate === undefined ? undefined :
+        selectedCertificate(referenceCertificate);
       const root = selectedCertificate(trustAnchorCertificate);
       insist(root.bytes.equals(selectedRoot.bytes));
-      statusLeaf = selectedCertificate(statusCertificate);
+      // By selection the token names a candidate leaf. The root, the intermediate, the
+      // identities and the authorization still come from the caller.
+      if (certificateSource === undefined) statusLeaf = selectedCertificate(statusCertificate);
+      else {
+        insist(certificateSource === 'x5chain' && statusCertificate === undefined &&
+          format.certificateChain !== undefined);
+        const named = format.certificateChain(evidence).map(selectedCertificate);
+        statusLeaf = named[0];
+        if (named.length > 1) {
+          format.open(evidence, verifiedBy(statusLeaf.certificate));
+          return decision('UNSUPPORTED');
+        }
+      }
       const intermediate = sharedIntermediateCertificate === undefined ? undefined :
         selectedCertificate(sharedIntermediateCertificate);
       const { documentPublicKey, holderPublicKey } = request;
@@ -100,6 +126,7 @@ export function evaluateStatusToken(format, request, options) {
       const documentCert = documentLeaf.certificate;
       const statusCert = statusLeaf.certificate;
       const issuerCert = intermediate?.certificate ?? rootCert;
+      const statusIssuerCert = statusTrustPoint?.certificate ?? issuerCert;
       const rootKey = rootCert.publicKey.export({ type: 'spki', format: 'der' });
       const documentKey = documentCert.publicKey.export({ type: 'spki', format: 'der' });
       const statusKey = statusCert.publicKey.export({ type: 'spki', format: 'der' });
@@ -119,6 +146,16 @@ export function evaluateStatusToken(format, request, options) {
         insist(!rootKey.equals(intermediateKey) && !intermediateKey.equals(documentKey) &&
           !intermediateKey.equals(statusKey));
       }
+      if (statusTrustPoint) {
+        // A trust point with the key of a selected CA must be that exact certificate.
+        const trustPointKey = statusIssuerCert.publicKey.export({ type: 'spki', format: 'der' });
+        insist([root, ...(intermediate ? [intermediate] : [])].every(ca =>
+          !trustPointKey.equals(ca.certificate.publicKey.export({ type: 'spki', format: 'der' })) ||
+          statusTrustPoint.bytes.equals(ca.bytes)));
+        insist(statusIssuerCert.publicKey.asymmetricKeyType === 'ml-dsa-65' && statusIssuerCert.ca &&
+          ![documentKey, statusKey, selectedDocumentKey, selectedHolderKey].some(key =>
+            key && trustPointKey.equals(key)));
+      }
       insist(rootCert.publicKey.asymmetricKeyType === 'ml-dsa-65' && rootCert.ca &&
         rootCert.subject === rootCert.issuer && rootCert.verify(rootCert.publicKey) &&
         documentCert.publicKey.asymmetricKeyType === 'ml-dsa-65' && !documentCert.ca &&
@@ -127,7 +164,7 @@ export function evaluateStatusToken(format, request, options) {
         documentCert.keyUsage.includes(DOCUMENT_SIGNING_EKU) &&
         !documentCert.keyUsage.includes(STATUS_SIGNING_EKU) &&
         statusCert.publicKey.asymmetricKeyType === 'ml-dsa-65' && !statusCert.ca &&
-        statusCert.issuer === issuerCert.subject && statusCert.verify(issuerCert.publicKey) &&
+        statusCert.issuer === statusIssuerCert.subject && statusCert.verify(statusIssuerCert.publicKey) &&
         statusCert.keyUsage.includes(STATUS_SIGNING_EKU) &&
         !statusCert.keyUsage.includes(DOCUMENT_SIGNING_EKU) &&
         !statusKey.equals(documentKey));
@@ -136,19 +173,17 @@ export function evaluateStatusToken(format, request, options) {
           (!selectedHolderKey || !statusKey.equals(selectedHolderKey)));
       }
       selectedIssuer = identity;
-      external = { authorize, receiver: externalStatusIssuer,
+      external = { authorize, receiver: externalStatusIssuer, certificateSource,
         documentIssuer, statusIssuer: identity,
-        statusURI: selectedURI, root, intermediate, documentLeaf, statusLeaf };
+        statusURI: selectedURI, root, intermediate, statusTrustPoint, documentLeaf, statusLeaf };
     }
-    // The document leaf and the status leaf each head a path; a shared intermediate is on both.
-    const paths = [documentLeaf, ...(external ? [statusLeaf] : [])].map(leaf =>
-      [leaf, ...(external?.intermediate ? [external.intermediate] : [])].map(value => value.bytes));
+    // The document leaf and the status leaf each head a path. A shared intermediate is on both,
+    // unless the status path ends at its own trust point.
+    const paths = [[documentLeaf, external?.intermediate],
+      ...(external ? [[statusLeaf, external.statusTrustPoint ?? external.intermediate]] : [])]
+      .map(path => path.filter(Boolean).map(value => value.bytes));
     insist(paths.every(certificateRolesHold));
-    const claims = format.open(evidence, (signed, signature) => {
-      insist(signature.length === ML_DSA_65_SIGNATURE_BYTES);
-      const key = statusLeaf.certificate.publicKey;
-      insist(key.asymmetricKeyType === 'ml-dsa-65' && verify(null, signed, key, signature));
-    });
+    const claims = format.open(evidence, verifiedBy(statusLeaf.certificate));
     insist(object(claims) && claims.iss === selectedIssuer && claims.sub === selectedURI &&
       safeTime(claims.iat) && safeTime(claims.exp) && claims.exp > claims.iat &&
       claims.exp - claims.iat <= 300 && claims.iat <= knowledgeTime &&
@@ -171,6 +206,8 @@ export function evaluateStatusToken(format, request, options) {
         activeAt(external.root.certificate, knowledgeTime) &&
         (!external.intermediate || (activeAt(external.intermediate.certificate, claims.iat) &&
           activeAt(external.intermediate.certificate, knowledgeTime))) &&
+        (!external.statusTrustPoint || (activeAt(external.statusTrustPoint.certificate, claims.iat) &&
+          activeAt(external.statusTrustPoint.certificate, knowledgeTime))) &&
         activeAt(external.statusLeaf.certificate, claims.iat) &&
         activeAt(external.statusLeaf.certificate, knowledgeTime));
     }
@@ -179,17 +216,20 @@ export function evaluateStatusToken(format, request, options) {
       insist(external.authorize.call(external.receiver, {
         documentIssuer: external.documentIssuer, statusIssuer: external.statusIssuer,
         statusURI: external.statusURI, stateTime, knowledgeTime,
+        ...(external.certificateSource ? { certificateSource: external.certificateSource } : {}),
         iat: claims.iat, exp: claims.exp, ttl: claims.ttl,
         ...(Object.hasOwn(claims, 'nbf') ? { nbf: claims.nbf } : {}),
         documentCertificate: nativeUint8Copy(intrinsicUint8View(external.documentLeaf.bytes)),
         statusCertificate: nativeUint8Copy(intrinsicUint8View(external.statusLeaf.bytes)),
         trustAnchorCertificate: nativeUint8Copy(intrinsicUint8View(external.root.bytes)),
+        ...(external.statusTrustPoint ? { statusTrustPointCertificate:
+          nativeUint8Copy(intrinsicUint8View(external.statusTrustPoint.bytes)) } : {}),
         ...(external.intermediate ? {
           intermediateCertificate: nativeUint8Copy(intrinsicUint8View(external.intermediate.bytes)),
           documentCertificateChain: [external.documentLeaf.bytes,
             external.intermediate.bytes].map(value => nativeUint8Copy(intrinsicUint8View(value))),
           statusCertificateChain: [external.statusLeaf.bytes,
-            external.intermediate.bytes].map(value => nativeUint8Copy(intrinsicUint8View(value))),
+            (external.statusTrustPoint ?? external.intermediate).bytes].map(value => nativeUint8Copy(intrinsicUint8View(value))),
         } : {}),
       }) === true);
     }

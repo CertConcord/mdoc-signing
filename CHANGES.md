@@ -2,6 +2,17 @@
 
 Each section describes one public snapshot, newest first, and lists what a consumer sees.
 
+## Draft 01 snapshot: status certificate from x5chain and trust point from the MSO
+
+- `externalStatusIssuer` accepts `certificateSource: 'x5chain'` for `verifyPqStatusCwt`, which takes the status certificate from the protected `x5chain` header instead of `certificate`; results without the option do not change.
+- With `certificateSource`, `authorize` must decide from the received `statusCertificate`, because this component does not check its revocation; the request then also has `certificateSource`.
+- With `certificateSource`, a token that names two or more certificates is `UNSUPPORTED`; name only the status leaf, as a byte string.
+- `verifyPqStatusToken` returns `INVALID` when `externalStatusIssuer` has `certificateSource`.
+- The complete v3 entries accept `statusTrustPoint: 'MSO'` next to `statusReference: 'MSO'`, and `externalStatusIssuer` accepts `trustPoint: 'reference'` for `verifyPqStatusCwt`; with both, `certificate` in the MSO `status_list` is the issuer of the status certificate, and results without the options do not change.
+- With both trust point options, `authorize` must decide from `statusTrustPointCertificate` whether the document issuer may delegate to that CA, because the document signer alone names it and this component does not check its revocation.
+- With `statusTrustPoint`, a `resolveStatus` callback that does not use `verifyPqStatusCwt` must use `reference.certificate` as the trust point or refuse the request.
+- `verifyPqStatusCwt` without `trustPoint`, and `verifyPqStatusToken` always, return `INVALID` for a reference with `certificate`.
+
 ## Draft 01 snapshot: status reference in the MSO
 
 - The complete v3 entries accept `statusReference: 'MSO'`, which reads the status list reference from the MSO `status` instead of the signing namespace; results without the option do not change.

@@ -150,7 +150,7 @@ export function verifyPresentedSignedDocument(document, signature, credential,
     const statusEvidence = configuredStatus === undefined ? undefined : decode(encodeBounded(configuredStatus));
     const { issuerKey, docType, namespace, profileID, documentKeyMode,
       authorizeIssuer, resolveStatus, stateTime, knowledgeTime, allowLegacyClassical,
-      classicalDeadlines, classicalCoverage, historicalS2, statusReference } = options;
+      classicalDeadlines, classicalCoverage, historicalS2, statusReference, statusTrustPoint } = options;
     const authorizeStatusIssuer = historicalS2 === 'DEFERRED_V2' && resolveStatus === undefined &&
       allowLegacyClassical === true && isLegacyClassicalProfile(profileID ?? BASE_PROFILE) ?
       options.authorizeStatusIssuer : undefined;
@@ -158,7 +158,7 @@ export function verifyPresentedSignedDocument(document, signature, credential,
       documentKeyMode, authorizeIssuer, resolveStatus, stateTime, knowledgeTime,
       statusEvidence, trustAnchorCertificate, requiredProtectedHeaders, allowLegacyClassical,
       classicalDeadlines, classicalCoverage, historicalS2,
-      authorizeStatusIssuer, statusReference };
+      authorizeStatusIssuer, statusReference, statusTrustPoint };
   } catch { throw new Error('Untrusted presentation inputs could not be copied'); }
   // Validate the S2 options and fix the deadline table before any callback can alter the caller's object.
   Object.assign(selectedOptions, selectClassicalOptions(selectedOptions));

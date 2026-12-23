@@ -62,6 +62,8 @@
     "vectors/pqc-mso-extensions.json": "4aa7017f52725f3cf2fe1d48d039da70e26c3c5a4f13c994c443992474990016",
     "vectors/pqc-namespace-status-order.json": "7f8a2ee4723df70144dce68734de7524dd0e898b52e045f990163796564368ad",
     "vectors/pq-status-cwt.json": "d1f361f97bd906f0808d0a661cd78b2413e662141a1e4b382161d3c8d9f04eca",
-    "vectors/pqc-mso-status.json": "f574d10051484671eb1b36dfab3c8fb276a89788bd07216642f05d00f08960df"
+    "vectors/pqc-mso-status.json": "f574d10051484671eb1b36dfab3c8fb276a89788bd07216642f05d00f08960df",
+    "vectors/pq-status-x5chain.json": "be2a16cc656f5a6ebd2b035c728c51eb8c31ca4e43f86874bb11df184e449311",
+    "vectors/pqc-mso-trust-point.json": "ebeb2a56f1b198d6719e98b491b7127267a430d20fb400846bca506bd84eb13a"
   }
 }
