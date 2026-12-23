@@ -153,7 +153,7 @@ test('the direct holder entry applies the selected profile', () => {
 
 // Every credential of every other corpus, with the two profiles. A caller-defined status function
 // answers GOOD for the requested parameter set, so only the credential decides.
-test('no credential of another corpus is VALID with the ML-DSA-87 profile', () => {
+test('no credential of another profile is VALID with the ML-DSA-87 profile', () => {
   const count = { selected: 0, control: 0 };
   for (const file of readdirSync(directory).filter(name => name.startsWith('pqc-') && name !== 'pqc-profile-87.json').sort()) {
     const corpus = JSON.parse(readFileSync(new URL(file, directory))), strings = new Set();
@@ -166,7 +166,7 @@ test('no credential of another corpus is VALID with the ML-DSA-87 profile', () =
       const input = bytes(value);
       try { const parsed = new X509Certificate(input); if (parsed.ca && parsed.subject === parsed.issuer) roots.push(input); continue; }
       catch { /* Not a certificate. */ }
-      try { if (decode(input).has('issuerAuth')) credentials.push(input); } catch { /* Not a credential. */ }
+      try { if (decode(input).has('issuerAuth') && !input.includes(PQ87_PROFILE)) credentials.push(input); } catch { /* Not a credential. */ }
     }
     for (const credential of credentials) for (const trustAnchorCertificate of roots) {
       const auth = get(decode(credential), 'issuerAuth');

@@ -129,6 +129,22 @@
       "bytes": 180564
     },
     {
+      "id": "rfc9995",
+      "url": "https://www.rfc-editor.org/rfc/rfc9995.txt",
+      "sha256": "bdc665c41deda900eae326f3c6fd124542d83739693954788cbeb2d754003d3d",
+      "bytes": 17046,
+      "retrievedAt": "2026-12-23",
+      "license": "IETF Trust"
+    },
+    {
+      "id": "fips204",
+      "url": "https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf",
+      "sha256": "57239b9f84c03227eda3ca0991204dc7764c79af9ce2e6824eda774918d46b6b",
+      "bytes": 3291746,
+      "retrievedAt": "2026-12-23",
+      "license": "NIST publication"
+    },
+    {
       "id": "rfc9360",
       "url": "https://www.rfc-editor.org/rfc/rfc9360.txt",
       "sha256": "3dbe546adf08e309b429c8e71b2ee8384292fb8767338d3eb17d1c4e5adefc23",
@@ -190,6 +206,8 @@
     "RFC 9881 ML-DSA X.509 signatures and public keys",
     "RFC 10073 composite ML-DSA PKIX identifiers and separation from pure ML-DSA",
     "NIST FIPS 204 pure ML-DSA",
+    "NIST FIPS 204 algorithm 7 message representative",
+    "RFC 9995 sections 3 to 6 COSE Hash Envelope",
     "IANA COSE Algorithms registry snapshot retrieved 2026-11-27",
     "IANA PKIX Extended Key Purpose registry status-signing OID snapshot retrieved 2026-12-02",
     "public WG10 algorithm-suite boundary for issuerAuth and DeviceAuth",

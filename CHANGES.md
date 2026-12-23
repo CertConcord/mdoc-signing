@@ -2,6 +2,13 @@
 
 Each section describes one public snapshot, newest first, and lists what a consumer sees.
 
+## Draft 01 snapshot: signatures over a document digest
+
+- `documentPayload: 'HASH_ENVELOPE'` selects a second form of the document signature, a COSE Hash Envelope (RFC 9995) over the SHA-512 of the document. The document signature primitives and the complete entries accept it for the post-quantum profiles; results without the option do not change.
+- `prepareDocumentSignature` and `verifyDocumentSignature` accept `documentDigest` in place of the document with this option, and name the input in `documentInput`. A signer that receives only a digest has not seen the document.
+- The complete entries always need the document. A document with another digest is `INVALID` (`MDOC_DOCUMENT_DIGEST`), and a `VALID` result has `documentPayload`.
+- Signer and verifier must select the same form. A signature of the other form is `INVALID` (`MDOC_DOCUMENT_COSE`).
+
 ## Draft 01 snapshot: a profile with ML-DSA-87 for every role
 
 - `profileID: 'MDOC-SIGNING-PERSON-PQ87-v1'` (exported as `PQ87_PROFILE`) selects a second post-quantum profile. The certificate path, `issuerAuth`, the holder key, the status token and the document key all use ML-DSA-87.

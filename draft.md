@@ -317,7 +317,7 @@ The WG10 working text §12.4.4 has the reader check that `keyAuthorizations` per
 
 ## 7. Detached document signatures
 
-The untagged COSE_Sign1 has an empty unprotected map and null payload. Standard `Signature1` uses exact protected bytes, empty external AAD and original detached document bytes. A DeviceMAC or presentation transcript is not this signature.
+The caller selects one of two forms. Without a selection, the rules up to "Signing a digest of the document" apply. The untagged COSE_Sign1 has an empty unprotected map and null payload. Standard `Signature1` uses exact protected bytes, empty external AAD and original detached document bytes. A DeviceMAC or presentation transcript is not this signature.
 
 V3 protected algorithms are `-49` (ML-DSA-65) or `-50` (ML-DSA-87). ML-DSA uses pure-message signing with empty context and 3,309/4,627-byte signatures. `prepareDocumentSignature` signs with ML-DSA keys only and returns `UNSUPPORTED` (`MDOC_DOCUMENT_ALGORITHM`) for a P-256 key. `verifyDocumentSignature` still checks a historical ES256 (`-7`) signature and its headers for a caller-supplied P-256 key. It takes no evaluation time; `verifySignedDocument` applies the classical deadline rule. It does not select a credential profile or read `allowLegacyClassical`; success at this layer grants no document-signing authority. Complete v2 verification requires an exact historical profile ID, Boolean `allowLegacyClassical=true` and the classical deadline rule, while `verifySigningCredential` never certifies a P-256 document key for v3. The protected content type is `application/certconcord-mdoc-document`.
 
@@ -334,6 +334,57 @@ The explicit historical-v2 composition selection is `historicalS2: 'DEFERRED_V2'
 A successful historical verification in this mode returns `INDETERMINATE/MDOC_CLASSICAL_S2_PENDING` with `s2Pending` facts for `ISSUER_AUTH`, `STATUS_JWS` and `DOCUMENT_SIGNATURE`. Each fact carries `algorithm=ecdsa-p256`, `tier='A'`, the selected deadline and the lowercase SHA-256 of the exact verified signature value. IssuerAuth and status JWS facts also bind the exact verified leaf DER through `certificateHash`; the detached document fact uses its separately certified bare key. These facts are an intermediate authenticated result, never a final `VALID`. The composition fixture maps these roles to `MDOC_ISSUER_AUTH`, `MDOC_STATUS` and `DOCUMENT_SIGNATURE`, respectively, and consumes them in issuer, document, status order following the selected Framework contract. At `knowledgeTime`, the fixture uses already verified qualifying coverage first and asks the external source once only for each uncovered signature at or after its deadline. The upper bound must precede the deadline; missing or late coverage is `INDETERMINATE/CLASSICAL_DEADLINE_NO_POE`, and a malformed answer is `INVALID/CLASSICAL_COVERAGE_DECISION`. The holder session proof receives no S2 query. The independent v2 entries, including `verifySigningCredential` for the issuer deadline, decide their issuer, document and holder deadlines at `knowledgeTime`, or at `at` for the standalone issuer and holder entries; the v3 PQ selection cannot enter this mode. The H/K mapping and status JWS selection are experimental application rules, not a suite selected by the reviewed public WG10 mdoc text.
 
 In the deferred v2 selection, key separation compares the imported P-256 curve points even when the same point has different legal SPKI encodings. The signed key identifier remains bound to the original SPKI bytes.
+
+### Signing a digest of the document
+
+A caller can select `documentPayload: 'HASH_ENVELOPE'`, for the post-quantum profiles only. The signature payload is then the SHA-512 of the document, in the COSE Hash Envelope form of [RFC 9995](https://www.rfc-editor.org/rfc/rfc9995.html). This form is for two situations:
+
+- the signer can process only a digest;
+- a recipient must check the signature by digest before it has the document.
+
+A remote signer does not always need this form. In pure ML-DSA, the 64-byte message representative `mu` can be computed in a different cryptographic module ([FIPS 204](https://doi.org/10.6028/NIST.FIPS.204), algorithm 7, step 6). A caller can compute it from `tbs` and the document public key and send only `mu` to a signer that accepts it. The default form of the signature then stays unchanged. Use the hash envelope when the signer does not accept `mu`.
+
+The signature is a COSE_Sign1 with CBOR tag 18, an empty unprotected map and the 64-byte digest as an inline payload. The protected header has these entries:
+
+| Label | Value |
+|---|---|
+| 1 (`alg`) | `-49` or `-50` |
+| 2 (`crit`) | `urn:certconcord:credential:1`, then 258, then the additional required labels |
+| 258 (payload hash algorithm) | `-44` (SHA-512) |
+| 259 (content type of the document) | `application/certconcord-mdoc-document` |
+| `urn:certconcord:credential:1` | SHA-512 of the complete original credential |
+
+RFC 9995 §4 requires label 258 in the protected header, forbids label 3, and has tag 18 in its top rule. The other choices are rules of this profile:
+
+- Label 258 is in `crit`. A verifier that processes `crit` and does not know the label then refuses the signature and does not take the digest for the document. RFC 9995 does not mention `crit`.
+- Label 259 is always present. Label 260 (location of the document) is refused, and nothing is fetched.
+- Only SHA-512 and an inline payload are accepted.
+- The additional required headers cannot have the labels 258, 259 and 260. In the default form these labels stay ordinary application headers.
+
+The tag is not in the signature input, so it is not authenticated. It only fixes the wire form. ML-DSA signs the `Signature1` structure with this protected header and the digest as its payload. This is pure ML-DSA, not HashML-DSA.
+
+The option selects the form, and the received signature never does. A signature of one form is `INVALID` under the other. The signed header also separates them, because only the default form has label 3.
+
+The checks have this order, and the first failure decides:
+
+| Check | Result |
+|---|---|
+| The option has another value, or a v2 profile is selected | `UNSUPPORTED` (`MDOC_DOCUMENT_PAYLOAD_MODE`) |
+| Tag, unprotected map and a payload of 64 bytes | `INVALID` (`MDOC_DOCUMENT_COSE`) |
+| Algorithm, as in the default form, but without ES256 | as in the default form |
+| Signature over the received protected header and payload | `INVALID` (`MDOC_DOCUMENT_SIGNATURE`) |
+| Exact protected header | `INVALID` (`MDOC_DOCUMENT_PROTECTED_HEADERS`) |
+| SHA-512 of the document equals the payload | `INVALID` (`MDOC_DOCUMENT_DIGEST`) |
+
+The decoder refuses a tag other than 0, 18 and 24 as `INVALID` (`CBOR_TAG`). In a complete entry, the credential and status checks come between the first two rows, as in the default form. With a `MISSING` status, `MDOC_DOCUMENT_DIGEST` has the same priority as `MDOC_DOCUMENT_SIGNATURE`.
+
+`prepareDocumentSignature` and `verifyDocumentSignature` take either the document or, with the document `undefined`, its digest in the option `documentDigest`. Both inputs, no input or a digest that is not 64 bytes is `INVALID` (`MDOC_DOCUMENT_INPUT`), and so is `documentDigest` in the default form. The inputs are separate, so a document of 64 bytes is always hashed. Their results have `documentPayload` and `documentInput`, which is `DOCUMENT` or `DIGEST`. With `DIGEST`, the component has not seen the document, and the caller answers for the digest. The holder approval of section 6 also works with this form; it then binds the digest and not the document bytes.
+
+The complete entries always need the document and do not read `documentDigest`. A result of a digest-only check is never an admission. A `VALID` result of a complete entry has `documentPayload: 'HASH_ENVELOPE'`; the field is absent for the default form.
+
+This form also depends on the collision resistance of SHA-512: one signature is valid for every document with the same digest. RFC 9995 §5.1 recommends a signature algorithm that is at least as strong as the payload hash. ML-DSA-65 with SHA-512 does not follow that wording, because the claimed strength category of ML-DSA-65 is 3 and SHA-512 is stronger. The profile keeps SHA-512 for both parameter sets. A stronger hash does not weaken the signature, the credential digest already uses SHA-512, and one fixed hash leaves nothing to negotiate.
+
+[Signed hash envelope vectors](vectors/pqc-document-hash-envelope.json) cover both forms, each header rule, the order of the checks and the holder approval.
 
 ## 8. Application extensions and maturity
 

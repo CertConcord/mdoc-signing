@@ -568,16 +568,45 @@ export function verifySigningCredential(credential, options) {
   return verifySigningCredentialInternal(credential, options, false, selectedBytes).result;
 }
 
-function signatureParameters(document, options, signing = false) {
+const DOCUMENT_CONTENT_TYPE = 'application/certconcord-mdoc-document';
+// RFC 9995 header labels: payload hash algorithm, content type of the hashed bytes, payload location.
+const PAYLOAD_HASH_ALGORITHM = 258, PREIMAGE_CONTENT_TYPE = 259, PAYLOAD_LOCATION = 260;
+const SHA_512 = -44;
+// Only the caller selects the form of the payload. A received signature never does.
+function isHashEnvelope(documentPayload) {
+  requireThat(documentPayload === undefined || documentPayload === 'HASH_ENVELOPE',
+    'MDOC_DOCUMENT_PAYLOAD_MODE', 'UNSUPPORTED');
+  return documentPayload !== undefined;
+}
+function selectDocumentPayload(options) {
+  const envelope = isHashEnvelope(options?.documentPayload), documentDigest = options?.documentDigest;
+  requireThat(envelope || documentDigest === undefined, 'MDOC_DOCUMENT_INPUT');
+  return { envelope, documentDigest };
+}
+// The document and its digest are separate inputs, so a document of 64 bytes is never read as a digest.
+function envelopePayload(document, documentDigest) {
+  requireThat((document === undefined) !== (documentDigest === undefined), 'MDOC_DOCUMENT_INPUT');
+  if (documentDigest === undefined) {
+    requireThat(isNativeBuffer(document), 'MDOC_DOCUMENT_BYTES');
+    return { documentInput: 'DOCUMENT', payload: hash('sha512', document) };
+  }
+  requireThat(isNativeBuffer(documentDigest), 'MDOC_DOCUMENT_INPUT');
+  const payload = nativeUint8Copy(documentDigest);
+  requireThat(payload.length === 64, 'MDOC_DOCUMENT_INPUT');
+  return { documentInput: 'DIGEST', payload };
+}
+
+function signatureParameters(document, options, { envelope, documentDigest }, signing = false) {
   const { credential, publicKey } = options;
   const verificationHeaders = signing ? undefined : options.requiredProtectedHeaders;
-  requireThat(isNativeBuffer(document) && isNativeBuffer(credential), 'MDOC_DOCUMENT_BYTES');
-  // Signing produces ML-DSA only; ES256 remains a verification-only suite.
-  const algorithm = (signing ? { 'ml-dsa-65': -49, 'ml-dsa-87': -50 } :
+  requireThat((envelope || isNativeBuffer(document)) && isNativeBuffer(credential), 'MDOC_DOCUMENT_BYTES');
+  // Signing and hash envelopes are ML-DSA only; ES256 remains a verification-only suite of the default form.
+  const algorithm = (signing || envelope ? { 'ml-dsa-65': -49, 'ml-dsa-87': -50 } :
     { 'ml-dsa-65': -49, 'ml-dsa-87': -50, ec: -7 })[publicKey?.asymmetricKeyType];
   requireThat(algorithm && (algorithm !== -7 || p256(publicKey)), 'MDOC_DOCUMENT_ALGORITHM', 'UNSUPPORTED');
   // Signing retains both inputs before application headers can execute caller code.
-  const signedDocument = signing ? nativeUint8Copy(document) : undefined;
+  const selected = envelope ? envelopePayload(document, documentDigest) : undefined;
+  const signedDocument = signing && !envelope ? nativeUint8Copy(document) : undefined;
   const signedCredential = signing ? nativeUint8Copy(credential) : undefined;
   const receivedHeaders = signing ? options.requiredProtectedHeaders : verificationHeaders;
   const requiredProtectedHeaders = receivedHeaders === undefined ? new Map() : receivedHeaders;
@@ -595,41 +624,57 @@ function signatureParameters(document, options, signing = false) {
   const eligibleLabel = key => text(key) || Number.isSafeInteger(key) ||
     (typeof key === 'bigint' && key >= -0x10000000000000000n && key <= 0xffffffffffffffffn);
   requireThat([...selectedHeaders.keys()].every(key => eligibleLabel(key) &&
-    ![1, 2, 3, 1n, 2n, 3n, CREDENTIAL_HEADER].includes(key)), 'MDOC_REQUIRED_HEADERS');
+    ![1, 2, 3, 1n, 2n, 3n, CREDENTIAL_HEADER].includes(key) &&
+    !(envelope && !text(key) && [PAYLOAD_HASH_ALGORITHM, PREIMAGE_CONTENT_TYPE, PAYLOAD_LOCATION].includes(Number(key)))), 'MDOC_REQUIRED_HEADERS');
   const extensions = copy(selectedHeaders);
-  const headers = new Map([[1, algorithm], [2, [CREDENTIAL_HEADER, ...extensions.keys()]], [3, 'application/certconcord-mdoc-document'], [CREDENTIAL_HEADER, hash('sha512', signing ? signedCredential : credential)], ...extensions]);
-  const protectedBytes = encode(headers), payload = signing ? signedDocument : nativeUint8Copy(document);
+  // Listing 258 in crit is a rule of this profile: a verifier that does not know it must refuse the digest.
+  const form = envelope ? [[PAYLOAD_HASH_ALGORITHM, SHA_512], [PREIMAGE_CONTENT_TYPE, DOCUMENT_CONTENT_TYPE]] :
+    [[3, DOCUMENT_CONTENT_TYPE]];
+  const critical = [CREDENTIAL_HEADER, ...(envelope ? [PAYLOAD_HASH_ALGORITHM] : []), ...extensions.keys()];
+  const headers = new Map([[1, algorithm], [2, critical], ...form,
+    [CREDENTIAL_HEADER, hash('sha512', signing ? signedCredential : credential)], ...extensions]);
+  const protectedBytes = encode(headers);
+  const payload = envelope ? selected.payload : signing ? signedDocument : nativeUint8Copy(document);
   return { algorithm, protectedBytes, payload,
+    ...(envelope ? { form: { documentPayload: 'HASH_ENVELOPE', documentInput: selected.documentInput } } : {}),
     tbs: encode(['Signature1', protectedBytes, Buffer.alloc(0), payload]), publicKey };
 }
 function verifyDocumentValue(parameters, signature) {
   return isNativeBuffer(signature) && (parameters.algorithm === -7 ? signature.length === 64 : signature.length === (parameters.algorithm === -49 ? 3309 : 4627)) && verify(parameters.algorithm === -7 ? 'sha256' : null, parameters.tbs, parameters.algorithm === -7 ? { key: parameters.publicKey, dsaEncoding: 'ieee-p1363' } : parameters.publicKey, signature);
 }
 export function prepareDocumentSignature(document, options) {
-  const { algorithm, protectedBytes, tbs, publicKey } = signatureParameters(document, options, true);
-  return { tbs: nativeUint8Copy(tbs), algorithm, finish(signature) {
+  const selection = selectDocumentPayload(options);
+  const { algorithm, protectedBytes, payload, form, tbs, publicKey } = signatureParameters(document, options, selection, true);
+  return { tbs: nativeUint8Copy(tbs), algorithm, ...form, finish(signature) {
     requireThat(isNativeBuffer(signature), 'MDOC_DOCUMENT_SIGNATURE');
     const retainedSignature = nativeUint8Copy(signature);
     requireThat(verifyDocumentValue({ algorithm, tbs, publicKey }, retainedSignature),
       'MDOC_DOCUMENT_SIGNATURE');
-    return encode([protectedBytes, new Map(), null, retainedSignature]);
+    return encode(selection.envelope ? new Tag(18, [protectedBytes, new Map(), payload, retainedSignature]) :
+      [protectedBytes, new Map(), null, retainedSignature]);
   } };
 }
 export function verifyDocumentSignature(signature, document, options) {
-  const value = decode(signature);
-  requireThat(Array.isArray(value) && value.length === 4 && Buffer.isBuffer(value[0]) && value[1] instanceof Map && value[1].size === 0 && value[2] === null && Buffer.isBuffer(value[3]), 'MDOC_DOCUMENT_COSE');
+  // The option is judged before the received bytes.
+  const selection = selectDocumentPayload(options), { envelope } = selection, received = decode(signature);
+  // RFC 9995 section 4 requires tag 18. The tag is outside the signature input, so it only fixes the wire form.
+  requireThat(!envelope || (received instanceof Tag && received.tag === 18), 'MDOC_DOCUMENT_COSE');
+  const value = envelope ? received.value : received;
+  requireThat(Array.isArray(value) && value.length === 4 && Buffer.isBuffer(value[0]) && value[1] instanceof Map && value[1].size === 0 && Buffer.isBuffer(value[3]) &&
+    (envelope ? Buffer.isBuffer(value[2]) && value[2].length === 64 : value[2] === null), 'MDOC_DOCUMENT_COSE');
   const headers = value[0].length ? decode(value[0]) : new Map();
   requireThat(headers instanceof Map, 'COSE_HEADERS');
   requireThat(headers.has(1) && coseLabel(headers.get(1)), 'COSE_ALGORITHM_STRUCTURE');
   const algorithm = headers.get(1);
-  requireThat([-49, -50, -7].includes(algorithm), 'MDOC_DOCUMENT_ALGORITHM', 'UNSUPPORTED');
-  const parameters = signatureParameters(document, options);
+  requireThat((envelope ? [-49, -50] : [-49, -50, -7]).includes(algorithm), 'MDOC_DOCUMENT_ALGORITHM', 'UNSUPPORTED');
+  const parameters = signatureParameters(document, options, selection);
   requireThat(algorithm === parameters.algorithm, 'MDOC_DOCUMENT_ALGORITHM_MISMATCH');
-  const received = { ...parameters,
-    tbs: encode(['Signature1', value[0], Buffer.alloc(0), parameters.payload]) };
-  requireThat(verifyDocumentValue(received, value[3]), 'MDOC_DOCUMENT_SIGNATURE');
+  const tbs = encode(['Signature1', value[0], Buffer.alloc(0), envelope ? value[2] : parameters.payload]);
+  requireThat(verifyDocumentValue({ ...parameters, tbs }, value[3]), 'MDOC_DOCUMENT_SIGNATURE');
   requireThat(same(value[0], parameters.protectedBytes), 'MDOC_DOCUMENT_PROTECTED_HEADERS');
-  return { tbs: received.tbs, signature: nativeUint8Copy(value[3]) };
+  // The signature covers the received digest; only this comparison binds it to the document.
+  requireThat(!envelope || same(value[2], parameters.payload), 'MDOC_DOCUMENT_DIGEST');
+  return { tbs, signature: nativeUint8Copy(value[3]), ...parameters.form };
 }
 export function verifySignedDocument(document, signature, credential, options) {
   return signedDocument(document, signature, credential, options, false);
@@ -674,7 +719,7 @@ function signedDocument(document, signature, credential, options, admitApprovalG
       throw new Error('Configured issuer key differs from exported key');
     const { docType, namespace, profileID, documentKeyMode, authorizeIssuer,
       resolveStatus, stateTime, knowledgeTime, allowLegacyClassical,
-      classicalDeadlines, classicalCoverage, historicalS2, statusReference, statusTrustPoint } = options;
+      classicalDeadlines, classicalCoverage, historicalS2, statusReference, statusTrustPoint, documentPayload } = options;
     const authorizeStatusIssuer = historicalS2 === 'DEFERRED_V2' && resolveStatus === undefined &&
       allowLegacyClassical === true && isLegacyClassicalProfile(profileID ?? BASE_PROFILE) ?
       options.authorizeStatusIssuer : undefined;
@@ -683,10 +728,12 @@ function signedDocument(document, signature, credential, options, admitApprovalG
       statusEvidence: retainedStatus, docType, namespace, profileID,
       documentKeyMode, authorizeIssuer, resolveStatus, stateTime,
       knowledgeTime, allowLegacyClassical, classicalDeadlines, classicalCoverage,
-      historicalS2, authorizeStatusIssuer, statusReference, statusTrustPoint };
+      historicalS2, authorizeStatusIssuer, statusReference, statusTrustPoint, documentPayload };
     ({ holderApproval } = options);
   } catch { throw new Error('Untrusted document inputs could not be copied'); }
   refuseHolderApproval(holderApproval);
+  requireThat(!isHashEnvelope(retainedOptions.documentPayload) ||
+    selectPqProfile(retainedOptions.profileID ?? BASE_PROFILE), 'MDOC_DOCUMENT_PAYLOAD_MODE', 'UNSUPPORTED');
   // Validate the S2 options and fix the deadline table before any callback can alter the caller's object.
   Object.assign(retainedOptions, selectClassicalOptions(retainedOptions));
   const { result: validated, pendingStatusMissing } =
@@ -695,11 +742,13 @@ function signedDocument(document, signature, credential, options, admitApprovalG
   try {
     documentSignature = verifyDocumentSignature(retainedSignature, retainedDocument,
       { credential: validated.credential, publicKey: validated.publicKey,
+        documentPayload: retainedOptions.documentPayload,
         requiredProtectedHeaders: retainedOptions.requiredProtectedHeaders });
   } catch (error) {
     const failure = validationFailure(error);
     if (!pendingStatusMissing ||
-      (failure?.overall === 'INVALID' && failure.reason === 'MDOC_DOCUMENT_SIGNATURE')) throw error;
+      (failure?.overall === 'INVALID' &&
+        ['MDOC_DOCUMENT_SIGNATURE', 'MDOC_DOCUMENT_DIGEST'].includes(failure.reason))) throw error;
     requireThat(false, 'MDOC_STATUS_MISSING', 'INDETERMINATE');
   }
   if (pendingStatusMissing) throwSelectedMissingStatus();
@@ -718,7 +767,8 @@ function signedDocument(document, signature, credential, options, admitApprovalG
     if (documentCoverage) return { ...validated, documentSignature,
       classicalCoverage: [...(validated.classicalCoverage ?? []), documentCoverage] };
   }
-  return { ...validated, documentSignature };
+  const { documentPayload } = documentSignature;
+  return { ...validated, documentSignature, ...(documentPayload ? { documentPayload } : {}) };
 }
 export function evaluateSignedDocument(...arguments_) {
   try { return verifySignedDocument(...arguments_); }
