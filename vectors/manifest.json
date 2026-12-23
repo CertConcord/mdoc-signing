@@ -70,6 +70,7 @@
     "vectors/pqc-status-types.json": "e95269a351aa4796a943dd977fd65a273b36b8c46f2f6b3a4c73507bd7185e71",
     "vectors/pqc-device-key-algorithm.json": "008486b85fc1221c38294242acbe57844f3b3fdd756aa8bce76f9aa541ce832e",
     "vectors/pqc-profile-87.json": "60027047191b65286452c5003f388a40b1e631c75f69aa4af582b9cef5836a45",
-    "vectors/pqc-document-hash-envelope.json": "99d16d24e0477565c72a40103095b58ccf876ee38611c61b356cb8cfe665e87d"
+    "vectors/pqc-document-hash-envelope.json": "99d16d24e0477565c72a40103095b58ccf876ee38611c61b356cb8cfe665e87d",
+    "vectors/pqc-issuer-preparation.json": "f044122c7daa36bee7040e7ef72a151047bad3a129d3f80198127859f3af1a33"
   }
 }

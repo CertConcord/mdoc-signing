@@ -2,6 +2,14 @@
 
 Each section describes one public snapshot, newest first, and lists what a consumer sees.
 
+## Draft 01 snapshot: issuance with an external issuer key
+
+- `prepareIssuerSigned` returns the bytes to sign and `finish(signature)`, for an issuer key in a hardware module or a remote service. The signer uses pure ML-DSA with an empty context.
+- It and `issueIssuerSigned` accept `certificateChain`, `holderApproval` and `identifierList`, and `certificate` in `statusList`. They write the forms that the verifier already accepts. Verifier results do not change.
+- Both functions refuse an unknown option name with `INVALID` (`MDOC_ISSUER_OPTION`). `issueIssuerSigned` ignored such names before; remove them from existing calls.
+- `issueIssuerSigned` refuses `statusList` together with a `status` element in the signing namespace (`MDOC_STATUS_REFERENCE_DUPLICATE`). The complete entries never accepted such a credential.
+- The draft now states what a holder approval binds in each document signature form: the document bytes in the default form, their SHA-512 digest in the hash envelope form. Results do not change.
+
 ## Draft 01 snapshot: signatures over a document digest
 
 - `documentPayload: 'HASH_ENVELOPE'` selects a second form of the document signature, a COSE Hash Envelope (RFC 9995) over the SHA-512 of the document. The document signature primitives and the complete entries accept it for the post-quantum profiles; results without the option do not change.

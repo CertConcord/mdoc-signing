@@ -137,6 +137,7 @@ function grantsHolderApproval(authorizations) {
   return authorizations.size === 1 && elements?.size === 1 &&
     names?.length === 1 && names[0] === HOLDER_APPROVAL_ELEMENT;
 }
+const HOLDER_APPROVAL_MODE = 'DOCUMENT_SIGNATURE_INPUT';
 // An entry that does not see the holder proof refuses the option instead of ignoring it.
 export function refuseHolderApproval(holderApproval) {
   requireThat(holderApproval === undefined, 'MDOC_HOLDER_APPROVAL_MODE', 'UNSUPPORTED');
@@ -168,6 +169,19 @@ function certificateDetails(bytes) {
   requireThat(same(certificate.raw, bytes), 'MDOC_CERTIFICATE_ENCODING');
   return { certificate, publicKey: certificate.publicKey, notBefore: certificate.validFromDate.getTime() / 1000, notAfter: certificate.validToDate.getTime() / 1000 };
 }
+// The links of a leaf-first path at one time. `end` is the certificate above the last one, if the caller has it.
+function certificateLinksHold(certificates, end, at, keyType) {
+  return certificates.every((child, i) => {
+    const parent = certificates[i + 1] ?? end;
+    return child.publicKey.asymmetricKeyType === keyType && child.validFromDate.getTime() / 1000 <= at &&
+      at < child.validToDate.getTime() / 1000 && (i === 0 ? !child.ca : child.ca) &&
+      (!parent || (parent.publicKey.asymmetricKeyType === keyType && child.issuer === parent.subject &&
+        child.verify(parent.publicKey)));
+  }) && certificateRolesHold(certificates.map(value => value.raw));
+}
+function requireSeparateKey(key, authorities) {
+  requireThat(authorities.every(ca => !same(spki(key), spki(ca.publicKey))), 'MDOC_KEY_ROLE_COLLISION');
+}
 function verifyPqcCertificatePath(chain, trustAnchorCertificate, at, keyType) {
   requireThat(Buffer.isBuffer(trustAnchorCertificate) || types.isUint8Array(trustAnchorCertificate),
     'MDOC_PQC_TRUST_ANCHOR_MISSING', 'INDETERMINATE');
@@ -179,17 +193,9 @@ function verifyPqcCertificatePath(chain, trustAnchorCertificate, at, keyType) {
     root.verify(root.publicKey) && root.validFromDate.getTime() / 1000 <= at &&
     at < root.validToDate.getTime() / 1000, 'MDOC_PQC_TRUST_PATH');
   const certificates = chain.map(bytes => certificateDetails(bytes).certificate);
-  for (let i = 0; i < certificates.length; i++) {
-    const child = certificates[i], parent = certificates[i + 1] ?? root;
-    requireThat(!same(child.raw, root.raw) && child.publicKey.asymmetricKeyType === keyType &&
-      parent.publicKey.asymmetricKeyType === keyType && child.issuer === parent.subject &&
-      child.verify(parent.publicKey) && child.validFromDate.getTime() / 1000 <= at &&
-      at < child.validToDate.getTime() / 1000 && (i === 0 ? !child.ca : child.ca), 'MDOC_PQC_TRUST_PATH');
-  }
-  requireThat(certificateRolesHold(certificates.map(value => value.raw)), 'MDOC_PQC_TRUST_PATH');
-  const issuerKey = spki(certificates[0].publicKey);
-  requireThat([root, ...certificates.slice(1)].every(ca =>
-    !same(issuerKey, spki(ca.publicKey))), 'MDOC_KEY_ROLE_COLLISION');
+  requireThat(certificates.every(value => !same(value.raw, root.raw)) &&
+    certificateLinksHold(certificates, root, at, keyType), 'MDOC_PQC_TRUST_PATH');
+  requireSeparateKey(certificates[0].publicKey, [root, ...certificates.slice(1)]);
   return { trustAnchorCertificate: ownedBytes(root.raw), path: certificates.map(value => ownedBytes(value.raw)) };
 }
 function issuerAuth(value, allowSingleCertificateArray) {
@@ -230,7 +236,7 @@ function selectedIssuerCredential(credential, boundedStructured = false) {
 }
 
 function issuerSignedFacts(credential, { issuerKey, certificate, docType = SIGNING_DOCTYPE, allowPartial = false,
-  allowSingleCertificateArray = true }, at, selectedBytes, admitApprovalGrant = false) {
+  allowSingleCertificateArray = true }, at, selectedBytes, admitApprovalGrant = false, unsigned = false) {
   const bytes = selectedBytes ?? selectedIssuerCredential(credential);
   const is = decode(bytes);
   fields(is, ['nameSpaces', 'issuerAuth']);
@@ -249,7 +255,8 @@ function issuerSignedFacts(credential, { issuerKey, certificate, docType = SIGNI
   // semantics. Unknown algorithms do not authorize guessing another suite's mathematics.
   // Verify with the public key parsed from the pinned certificate. A caller-supplied
   // key-like object can claim that key through export() while crypto.verify uses its key field.
-  requireThat(auth.value[3].length === issuerSignatureLength(algorithm) && verify(issuerDigest(algorithm), encode(['Signature1', auth.value[0], Buffer.alloc(0), auth.value[2]]), issuerSignatureOptions(ds.publicKey, algorithm), auth.value[3]), 'COSE_SIGNATURE');
+  // Only issuance passes `unsigned`, for a credential that it has not signed yet.
+  requireThat(unsigned || (auth.value[3].length === issuerSignatureLength(algorithm) && verify(issuerDigest(algorithm), encode(['Signature1', auth.value[0], Buffer.alloc(0), auth.value[2]]), issuerSignatureOptions(ds.publicKey, algorithm), auth.value[3])), 'COSE_SIGNATURE');
   requireThat(!auth.critical, 'COSE_CRITICAL_UNSUPPORTED', 'UNSUPPORTED');
   requireThat(!auth.unselectedThumbprint, 'MDOC_CERTIFICATE_THUMBPRINT_UNSUPPORTED', 'UNSUPPORTED');
   const mso = unembed(decode(auth.value[2]));
@@ -365,7 +372,64 @@ export function verifyIssuerSignedForApproval(credential, { issuerKey, certifica
   return { ...facts, overall: 'INDETERMINATE', reason: 'MDOC_HOLDER_APPROVAL_PENDING' };
 }
 
-export function issueIssuerSigned({ namespaces, holderJWK, certificate, privateKey, docType = SIGNING_DOCTYPE, signed, validFrom, validUntil, statusList }) {
+const PREPARATION_OPTIONS = ['namespaces', 'holderJWK', 'certificate', 'certificateChain', 'docType', 'signed',
+  'validFrom', 'validUntil', 'statusList', 'identifierList', 'holderApproval'];
+// A signed credential without a member that the caller asked for would be misleading, so no name is ignored.
+function requireIssuerOptions(options, names) {
+  // A Proxy runs caller code even when only its property names are listed.
+  requireThat(options !== null && typeof options === 'object' && !types.isProxy(options), 'MDOC_ISSUER_OPTION');
+  requireThat(Reflect.ownKeys(options).every(name => names.includes(name)), 'MDOC_ISSUER_OPTION');
+}
+// The certificates between the document signer and the trust anchor, checked with the path rules of the verifier.
+function issuerChain(certificateChain) {
+  if (certificateChain === undefined) return [];
+  requireThat(Array.isArray(certificateChain), 'MDOC_CERTIFICATE_CHAIN');
+  const { length } = certificateChain;
+  requireThat(length >= 1 && length <= 7, 'MDOC_CERTIFICATE_CHAIN');
+  return Array.from({ length }, (_, i) => {
+    const bytes = certificateChain[i];
+    requireThat(isNativeBuffer(bytes), 'MDOC_CERTIFICATE_CHAIN');
+    return certificateDetails(nativeUint8Copy(bytes)).certificate;
+  });
+}
+function requireIssuerChain(leaf, chain, at, holderPublicKey) {
+  // The trust anchor is the choice of the verifier and does not travel with the credential.
+  requireThat(chain.every(value => value.subject !== value.issuer), 'MDOC_CERTIFICATE_CHAIN');
+  const path = [leaf, ...chain];
+  requireThat(certificateLinksHold(path, undefined, at, leaf.publicKey.asymmetricKeyType), 'MDOC_CERTIFICATE_CHAIN');
+  for (const key of [leaf.publicKey, holderPublicKey]) requireSeparateKey(key, chain);
+  requireThat(!hasUnsupportedCriticalExtension(path.map(value => value.raw)),
+    'MDOC_CERTIFICATE_CRITICAL_EXTENSION_UNSUPPORTED', 'UNSUPPORTED');
+}
+// An optional revocation reference for the MSO, with the certificate of its trust point if the caller has one.
+function issuerStatus(statusList, identifierList) {
+  if (statusList === undefined && identifierList === undefined) return undefined;
+  requireThat(statusList === undefined || identifierList === undefined, 'MDOC_STATUS_REFERENCE');
+  const [value, member] = statusList === undefined ? [identifierList, 'id'] : [statusList, 'idx'];
+  const info = new Map(issuerEntries(value, 'MDOC_STATUS_REFERENCE'));
+  requireThat([...info.keys()].every(name => ['uri', member, 'certificate'].includes(name)), 'MDOC_STATUS_REFERENCE');
+  const uri = info.get('uri'), id = info.get('id'), certificate = info.get('certificate');
+  let reference;
+  if (member === 'idx') reference = statusListReference(uri, info.get('idx'));
+  else {
+    requireStatusURI(uri);
+    requireThat(isNativeBuffer(id), 'MDOC_STATUS_REFERENCE');
+    reference = { uri, id: nativeUint8Copy(id) };
+    requireThat(reference.id.length > 0, 'MDOC_STATUS_REFERENCE');
+  }
+  if (certificate !== undefined) {
+    requireThat(isNativeBuffer(certificate), 'MDOC_CERTIFICATE');
+    reference.certificate = certificateDetails(nativeUint8Copy(certificate)).certificate.raw;
+  }
+  return { [member === 'idx' ? 'status_list' : 'identifier_list']: reference };
+}
+
+// Everything except the signature. `signingKey` gives the public key of the issuer from the certificate or
+// from the private key of the caller.
+function issuerPreparation({ namespaces, holderJWK, certificate, certificateChain, docType = SIGNING_DOCTYPE, signed,
+  validFrom, validUntil, statusList, identifierList, holderApproval }, signingKey) {
+  requireThat(holderApproval === undefined || holderApproval === HOLDER_APPROVAL_MODE,
+    'MDOC_HOLDER_APPROVAL_MODE', 'UNSUPPORTED');
   requireThat(integer(signed) && integer(validFrom) && integer(validUntil) && signed <= validFrom && validFrom < validUntil && text(docType), 'MDOC_VALIDITY');
   requireThat(isNativeBuffer(certificate), 'MDOC_CERTIFICATE');
   let selectedCertificate;
@@ -373,14 +437,18 @@ export function issueIssuerSigned({ namespaces, holderJWK, certificate, privateK
   catch { requireThat(false, 'MDOC_CERTIFICATE'); }
   requireThat(selectedCertificate.length > 0, 'MDOC_CERTIFICATE');
   const ds = certificateDetails(selectedCertificate);
-  const issuerKey = createPublicKey(privateKey);
+  const issuerKey = signingKey(ds.publicKey);
   requireThat(issuerAlgorithm(issuerKey) !== -7, 'MDOC_ISSUER_ALGORITHM_UNSUPPORTED', 'UNSUPPORTED');
   // Refuse a classical device key before reading or encoding any of its coordinates.
   requireThat(holderJWK?.kty !== 'EC', 'MDOC_HOLDER_KEY_UNSUPPORTED', 'UNSUPPORTED');
   const algorithm = signingIssuerAlgorithm(issuerKey);
   requireThat(algorithm && same(spki(ds.publicKey), spki(issuerKey)), 'MDOC_ISSUER_KEY');
   const deviceKey = coseKey(holderJWK);
+  const chain = issuerChain(certificateChain);
+  if (chain.length) requireIssuerChain(ds.certificate, chain, validFrom,
+    createPublicKey({ key: coseJWK(deviceKey), format: 'jwk' }));
   const nameSpaces = new Map(), valueDigests = new Map();
+  let namespaceStatus = false;
   for (const [namespace, data] of issuerEntries(namespaces, 'MDOC_NAMESPACES')) {
     requireThat(!nameSpaces.has(namespace), 'MDOC_NAMESPACES');
     const values = types.isMap(data) ? data : new Map(issuerEntries(data, 'MDOC_DIGEST_TABLE'));
@@ -388,22 +456,44 @@ export function issueIssuerSigned({ namespaces, holderJWK, certificate, privateK
     for (const [elementIdentifier, elementValue] of values) {
       const item = embedded({ digestID: id, random: randomBytes(32), elementIdentifier, elementValue });
       items.push(item); digests.set(id++, hash('sha256', encode(item)));
+      namespaceStatus ||= namespace === SIGNING_NAMESPACE && elementIdentifier === 'status';
     }
     nameSpaces.set(namespace, items); valueDigests.set(namespace, digests);
   }
-  // An optional status list reference goes into the MSO. The signing namespace is the caller's input.
-  let status;
-  if (statusList !== undefined) {
-    const info = new Map(issuerEntries(statusList, 'MDOC_STATUS_REFERENCE'));
-    requireThat(info.size === 2, 'MDOC_STATUS_REFERENCE');
-    status = { status_list: statusListReference(info.get('uri'), info.get('idx')) };
-  }
-  const mso = { version: '1.0', digestAlgorithm: 'SHA-256', valueDigests, deviceKeyInfo: { deviceKey }, docType, validityInfo: { signed: stamp(signed), validFrom: stamp(validFrom), validUntil: stamp(validUntil) }, ...(status ? { status } : {}) };
+  const status = issuerStatus(statusList, identifierList);
+  // The complete entries refuse a credential with both references.
+  requireThat(!status || !namespaceStatus, 'MDOC_STATUS_REFERENCE_DUPLICATE', 'UNSUPPORTED');
+  const deviceKeyInfo = { deviceKey, ...(holderApproval ? { keyAuthorizations: {
+    dataElements: { [HOLDER_APPROVAL_NAMESPACE]: [HOLDER_APPROVAL_ELEMENT] } } } : {}) };
+  const mso = { version: '1.0', digestAlgorithm: 'SHA-256', valueDigests, deviceKeyInfo, docType, validityInfo: { signed: stamp(signed), validFrom: stamp(validFrom), validUntil: stamp(validUntil) }, ...(status ? { status } : {}) };
   const protectedBytes = encode(new Map([[1, algorithm], [34, [-16, hash('sha256', selectedCertificate)]]])), payload = encode(embedded(mso));
-  const signature = sign(issuerDigest(algorithm), encode(['Signature1', protectedBytes, Buffer.alloc(0), payload]), issuerSignatureOptions(privateKey, algorithm));
-  const credential = encode({ nameSpaces, issuerAuth: [protectedBytes, new Map([[33, selectedCertificate]]), payload, signature] });
-  verifyIssuerSigned(credential, { issuerKey, certificate: selectedCertificate, docType, at: validFrom, allowPartial: false });
-  return credential;
+  const x5chain = chain.length ? [selectedCertificate, ...chain.map(value => value.raw)] : selectedCertificate;
+  const assemble = signature => encode({ nameSpaces, issuerAuth: [protectedBytes, new Map([[33, x5chain]]), payload, signature] });
+  const selection = { issuerKey: ds.publicKey, certificate: selectedCertificate, docType, at: validFrom };
+  // An external signer must not sign what the verifier refuses, so every other check comes before the signature.
+  issuerSignedFacts(undefined, selection, validFrom, selectedIssuerCredential(assemble(Buffer.alloc(0)), true),
+    holderApproval !== undefined, true);
+  return { algorithm, tbs: encode(['Signature1', protectedBytes, Buffer.alloc(0), payload]), finish(signature) {
+    requireThat(isNativeBuffer(signature), 'COSE_SIGNATURE');
+    const credential = assemble(nativeUint8Copy(signature));
+    // The plain entry does not admit the holder approval grant.
+    if (holderApproval) verifyIssuerSignedForApproval(credential, selection);
+    else verifyIssuerSigned(credential, selection);
+    return credential;
+  } };
+}
+
+// For an issuer key outside this process: the caller has `tbs` signed and passes the signature to finish.
+export function prepareIssuerSigned(options) {
+  requireIssuerOptions(options, PREPARATION_OPTIONS);
+  return issuerPreparation(options, certificateKey => certificateKey);
+}
+
+export function issueIssuerSigned(options) {
+  requireIssuerOptions(options, [...PREPARATION_OPTIONS, 'privateKey']);
+  const { privateKey } = options;
+  const { tbs, finish } = issuerPreparation(options, () => createPublicKey(privateKey));
+  return finish(sign(null, tbs, privateKey));
 }
 
 function externalDecision(callback, input, code) {

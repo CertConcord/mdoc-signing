@@ -113,7 +113,7 @@ test('issuance writes a checked status list reference into the MSO', () => {
   for (const statusList of [selected, new Map(Object.entries(selected))])
     assert.deepEqual(issue({ statusList }).get('status'),
       new Map([['status_list', new Map(Object.entries(selected))]]));
-  for (const statusList of [null, [], 'fixture', {}, { uri: trust.statusURI }, { ...selected, certificate: rootDER },
+  for (const statusList of [null, [], 'fixture', {}, { uri: trust.statusURI }, { ...selected, other: rootDER },
     { ...selected, idx: -1 }, { ...selected, idx: '3' }, { ...selected, uri: trust.statusURI + '#' }])
     assert.deepEqual(failure(() => issue({ statusList })), { overall: 'INVALID', reason: 'MDOC_STATUS_REFERENCE' });
 });
