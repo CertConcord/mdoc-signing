@@ -1,14 +1,31 @@
-import { verify, X509Certificate } from 'node:crypto';
+import { createHash, verify, X509Certificate } from 'node:crypto';
 import { Tag, boundedCborView, decode, embedded, encode, encodeBounded, get } from './cbor.mjs';
-import { BASE_PROFILE, SIGNING_DOCTYPE, SIGNING_NAMESPACE, isLegacyClassicalProfile,
-  isDeferredMissingStatusFailure, verifyIssuerSigned, verifyIssuerSignedDeferred,
-  verifySignedDocument } from './base.mjs';
+import { BASE_PROFILE, HOLDER_APPROVAL_ELEMENT, HOLDER_APPROVAL_NAMESPACE, SIGNING_DOCTYPE,
+  SIGNING_NAMESPACE, isLegacyClassicalProfile, isDeferredMissingStatusFailure, refuseHolderApproval,
+  verifyIssuerSigned, verifyIssuerSignedDeferred, verifyIssuerSignedForApproval,
+  verifySignedDocument, verifySignedDocumentForApproval } from './base.mjs';
 import { requireThat, validationFailure } from './errors.mjs';
 import { isNativeBuffer, nativeUint8Copy } from './native-bytes.mjs';
 import { requireClassicalCoverage, selectClassicalOptions } from './classical-deadline.mjs';
 
 const same = (a, b) => Buffer.isBuffer(a) && Buffer.isBuffer(b) && a.equals(b);
-const emptyNameSpaces = () => embedded(new Map());
+const HOLDER_APPROVAL = 'DOCUMENT_SIGNATURE_INPUT';
+const approvalDigest = signatureInput => createHash('sha512').update(signatureInput).digest();
+const approvalNameSpaces = signatureInput => new Map([[HOLDER_APPROVAL_NAMESPACE,
+  new Map([[HOLDER_APPROVAL_ELEMENT, approvalDigest(signatureInput)]])]]);
+// Only the approval element is selected. Its value is judged after the holder signature.
+function hasUnselectedElement(deviceNameSpaces) {
+  const items = deviceNameSpaces.get(HOLDER_APPROVAL_NAMESPACE);
+  return [...deviceNameSpaces.keys()].some(name => name !== HOLDER_APPROVAL_NAMESPACE) ||
+    (items instanceof Map && [...items.keys()].some(name => name !== HOLDER_APPROVAL_ELEMENT));
+}
+function requireApproval(deviceNameSpaces, granted, signatureInput) {
+  const items = deviceNameSpaces.get(HOLDER_APPROVAL_NAMESPACE);
+  requireThat(items instanceof Map && items.has(HOLDER_APPROVAL_ELEMENT), 'MDOC_HOLDER_APPROVAL');
+  requireThat(granted, 'MDOC_HOLDER_APPROVAL_UNAUTHORIZED');
+  requireThat(signatureInput !== undefined &&
+    same(items.get(HOLDER_APPROVAL_ELEMENT), approvalDigest(signatureInput)), 'MDOC_HOLDER_APPROVAL');
+}
 const holderAlgorithm = key => ({ ec: key?.asymmetricKeyDetails?.namedCurve === 'prime256v1' ? -7 : undefined,
   'ml-dsa-65': -49, 'ml-dsa-87': -50 })[key?.asymmetricKeyType];
 const signatureLength = algorithm => ({ '-7': 64, '-49': 3309, '-50': 4627 })[algorithm];
@@ -36,18 +53,22 @@ function signatureInput(sessionTranscript, docType, nameSpaces, receivedProtecte
   return encode(['Signature1', receivedProtected, Buffer.alloc(0), payload]);
 }
 
-// This selected proof carries no device namespace claims. The caller supplies the
-// exact session transcript and is responsible for its challenge and freshness.
+// The proof carries no device namespace claims, or with approvedSignatureInput only the approval
+// of that document signature input. The caller supplies the exact session transcript and is
+// responsible for its challenge and freshness.
 // Preparation produces v3 ML-DSA-65 proofs only; v2 ES256 proofs are verification-only.
 export function prepareHolderAuthentication(sessionTranscript, options = {}) {
   // Select and validate the session bytes before caller-defined option getters run.
   const selectedTranscript = transcript(sessionTranscript);
-  const { holderPublicKey, docType = SIGNING_DOCTYPE, profileID = BASE_PROFILE } = options;
+  const { holderPublicKey, docType = SIGNING_DOCTYPE, profileID = BASE_PROFILE, approvedSignatureInput } = options;
   const algorithm = holderAlgorithm(holderPublicKey);
   requireThat(algorithm, 'MDOC_HOLDER_KEY');
   requireThat(profileID === BASE_PROFILE, 'MDOC_HOLDER_PROFILE_UNSUPPORTED', 'UNSUPPORTED');
   requireThat(algorithm === -49, 'MDOC_HOLDER_PQC_REQUIRED');
-  const nameSpaces = emptyNameSpaces(), headers = protectedBytes(algorithm);
+  requireThat(approvedSignatureInput === undefined || (isNativeBuffer(approvedSignatureInput) &&
+    approvedSignatureInput.length > 0), 'MDOC_HOLDER_APPROVAL');
+  const nameSpaces = embedded(approvedSignatureInput === undefined ? new Map() :
+    approvalNameSpaces(nativeUint8Copy(approvedSignatureInput))), headers = protectedBytes(algorithm);
   const payload = deviceAuthenticationFromTranscript(selectedTranscript, docType, nameSpaces);
   const tbs = encode(['Signature1', headers, Buffer.alloc(0), payload]);
   return { tbs: nativeUint8Copy(tbs), finish(signature) {
@@ -65,8 +86,9 @@ export function verifyHolderAuthentication(deviceSigned, credential, options = {
   return holderAuthentication(deviceSigned, credential, options);
 }
 
-// The presentation entry judges the holder signature's deadline at its own knowledgeTime.
-function holderAuthentication(deviceSigned, credential, options, knowledgeTime) {
+// The presentation entry judges the holder signature's deadline at its own knowledgeTime. With an
+// approval it also requires the approval of approval.signatureInput.
+function holderAuthentication(deviceSigned, credential, options, knowledgeTime, approval) {
   requireThat(isNativeBuffer(deviceSigned) && isNativeBuffer(credential), 'MDOC_HOLDER_BYTES');
   // Select positional proof bytes before caller-defined option getters run.
   const retainedDeviceSigned = nativeUint8Copy(boundedCborView(deviceSigned));
@@ -76,14 +98,17 @@ function holderAuthentication(deviceSigned, credential, options, knowledgeTime) 
   const retainedTranscript = nativeUint8Copy(boundedCborView(sessionTranscript));
   const { issuerKey, certificate, at, docType = SIGNING_DOCTYPE,
     profileID = BASE_PROFILE, allowLegacyClassical = false, classicalDeadlines, classicalCoverage,
-    historicalS2 } = options;
+    historicalS2, holderApproval } = options;
+  refuseHolderApproval(holderApproval);
   const { classicalDeadlines: deadlines, classicalCoverage: coverage } =
     selectClassicalOptions({ classicalDeadlines, classicalCoverage });
   requireThat(historicalS2 === undefined || historicalS2 === 'DEFERRED_V2',
     'MDOC_HISTORICAL_S2_MODE', 'UNSUPPORTED');
   requireThat(historicalS2 !== 'DEFERRED_V2' || profileID !== BASE_PROFILE,
     'MDOC_HISTORICAL_S2_MODE', 'UNSUPPORTED');
-  const facts = historicalS2 === 'DEFERRED_V2' ?
+  const facts = approval ?
+    verifyIssuerSignedForApproval(retainedCredential, { issuerKey, certificate, at, docType }) :
+    historicalS2 === 'DEFERRED_V2' ?
     verifyIssuerSignedDeferred(retainedCredential, { issuerKey, certificate, at, docType }) :
     verifyIssuerSigned(retainedCredential,
       { issuerKey, certificate, at, docType, classicalDeadlines: deadlines, classicalCoverage: coverage });
@@ -102,7 +127,8 @@ function holderAuthentication(deviceSigned, credential, options, knowledgeTime) 
   requireThat(nameSpaces instanceof Tag && nameSpaces.tag === 24 && Buffer.isBuffer(nameSpaces.value), 'MDOC_DEVICE_NAMESPACES');
   const deviceNameSpaces = decode(nameSpaces.value);
   requireThat(deviceNameSpaces instanceof Map && same(nameSpaces.value, encode(deviceNameSpaces)), 'MDOC_DEVICE_NAMESPACES');
-  requireThat(deviceNameSpaces.size === 0, 'MDOC_DEVICE_NAMESPACES_UNSUPPORTED', 'UNSUPPORTED');
+  requireThat(approval ? !hasUnselectedElement(deviceNameSpaces) : deviceNameSpaces.size === 0,
+    'MDOC_DEVICE_NAMESPACES_UNSUPPORTED', 'UNSUPPORTED');
   requireThat(auth instanceof Map, 'MDOC_HOLDER_AUTH');
   requireThat(auth.size === 1, 'MDOC_HOLDER_AUTH');
   requireThat(!auth.has('deviceMac'), 'MDOC_HOLDER_MAC_UNSUPPORTED', 'UNSUPPORTED');
@@ -117,6 +143,7 @@ function holderAuthentication(deviceSigned, credential, options, knowledgeTime) 
     verify(algorithm === -7 ? 'sha256' : null, tbs,
       algorithm === -7 ? { key: facts.holderPublicKey, dsaEncoding: 'ieee-p1363' } : facts.holderPublicKey, cose[3]), 'MDOC_HOLDER_SIGNATURE');
   requireThat(same(cose[0], protectedBytes(algorithm)), 'MDOC_HOLDER_HEADERS');
+  if (approval) requireApproval(deviceNameSpaces, facts.approvalGranted, approval.signatureInput);
   const holderCoverage = algorithm === -7 && historicalS2 !== 'DEFERRED_V2' ?
     requireClassicalCoverage({ deadlines,
     coverage, at: knowledgeTime ?? at, algorithm: 'ecdsa-p256', role: 'HOLDER_SIGNATURE', signature: cose[3] }) : undefined;
@@ -134,7 +161,8 @@ export function verifyPresentedSignedDocument(document, signature, credential,
   requireThat(byteInputs, 'MDOC_PRESENTATION_BYTES');
   const signatureView = boundedCborView(signature), credentialView = boundedCborView(credential);
   const deviceView = boundedCborView(deviceSigned), transcriptView = boundedCborView(sessionTranscript);
-  let retainedDocument, retainedSignature, retainedCredential, retainedDevice, retainedTranscript, selectedOptions;
+  let retainedDocument, retainedSignature, retainedCredential, retainedDevice, retainedTranscript, selectedOptions,
+    holderApproval;
   try {
     retainedDocument = nativeUint8Copy(document);
     retainedSignature = nativeUint8Copy(signatureView);
@@ -159,22 +187,27 @@ export function verifyPresentedSignedDocument(document, signature, credential,
       statusEvidence, trustAnchorCertificate, requiredProtectedHeaders, allowLegacyClassical,
       classicalDeadlines, classicalCoverage, historicalS2,
       authorizeStatusIssuer, statusReference, statusTrustPoint };
+    ({ holderApproval } = options);
   } catch { throw new Error('Untrusted presentation inputs could not be copied'); }
+  const approved = holderApproval === HOLDER_APPROVAL && (selectedOptions.profileID ?? BASE_PROFILE) === BASE_PROFILE;
+  if (!approved) refuseHolderApproval(holderApproval);
   // Validate the S2 options and fix the deadline table before any callback can alter the caller's object.
   Object.assign(selectedOptions, selectClassicalOptions(selectedOptions));
   let signed;
   try {
-    signed = verifySignedDocument(retainedDocument, retainedSignature, retainedCredential, selectedOptions);
+    signed = (approved ? verifySignedDocumentForApproval : verifySignedDocument)(
+      retainedDocument, retainedSignature, retainedCredential, selectedOptions);
   } catch (error) {
     if (!isDeferredMissingStatusFailure(error)) throw error;
     try {
-      verifyHolderAuthentication(retainedDevice, retainedCredential, {
+      // Only a wrong holder signature counts here, so no approved input is needed.
+      holderAuthentication(retainedDevice, retainedCredential, {
         issuerKey: new X509Certificate(selectedOptions.certificate).publicKey,
         certificate: selectedOptions.certificate,
         at: selectedOptions.stateTime, sessionTranscript: retainedTranscript,
         docType: selectedOptions.docType ?? SIGNING_DOCTYPE,
         profileID: BASE_PROFILE,
-      });
+      }, undefined, approved ? {} : undefined);
     } catch (holderError) {
       const failure = validationFailure(holderError);
       if (failure?.overall === 'INVALID' && failure.reason === 'MDOC_HOLDER_SIGNATURE')
@@ -198,8 +231,11 @@ export function verifyPresentedSignedDocument(document, signature, credential,
     classicalCoverage: input => input.role === 'ISSUER_AUTH' ?
       issuerCoverage && { coverUpperBound: issuerCoverage.coverUpperBound } :
       callerCoverage === undefined ? undefined : callerCoverage(input),
-  }, selectedOptions.knowledgeTime);
-  return { ...signed, holderProof: holder.holderProof };
+  }, selectedOptions.knowledgeTime, approved ? { signatureInput: signed.documentSignature.tbs } : undefined);
+  if (!approved) return { ...signed, holderProof: holder.holderProof };
+  // Every check has passed, so the pending result of the document part becomes final.
+  const { reason, approvalGranted, ...facts } = signed;
+  return { ...facts, overall: 'VALID', holderProof: holder.holderProof, holderApproval: HOLDER_APPROVAL };
 }
 
 export function evaluatePresentedSignedDocument(...arguments_) {

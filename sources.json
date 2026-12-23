@@ -151,6 +151,15 @@
       "license": "ISO copyright; reference only"
     },
     {
+      "id": "openid4vp",
+      "url": "https://openid.net/specs/openid-4-verifiable-presentations-1_0.html",
+      "sha256": "e4f0abc689afd0a4f6c41b83954d7f970c5263a26143ad861216aea9918993bb",
+      "bytes": 515401,
+      "retrievedAt": "2026-12-23",
+      "published": "2025-07-09",
+      "license": "OpenID Foundation copyright notice"
+    },
+    {
       "id": "ianaCoseAlgorithms",
       "url": "https://www.iana.org/assignments/cose/cose.txt",
       "sha256": "faab79aa11b3cf4ece8f136b37fa50e678fe0a7c2a73e18799f3da04deb93179",
@@ -183,7 +192,8 @@
     "NIST FIPS 204 pure ML-DSA",
     "IANA COSE Algorithms registry snapshot retrieved 2026-11-27",
     "IANA PKIX Extended Key Purpose registry status-signing OID snapshot retrieved 2026-12-02",
-    "public WG10 algorithm-suite boundary for issuerAuth and DeviceAuth"
+    "public WG10 algorithm-suite boundary for issuerAuth and DeviceAuth",
+    "OpenID4VP 1.0 appendix B.2.1 mdoc transaction data"
   ],
   "publishedBaseline": {
     "status": "published; DIS successor under development",

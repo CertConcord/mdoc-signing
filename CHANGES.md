@@ -2,6 +2,14 @@
 
 Each section describes one public snapshot, newest first, and lists what a consumer sees.
 
+## Draft 01 snapshot: holder approval of the document signature input
+
+- The complete v3 presentation entries accept `holderApproval: 'DOCUMENT_SIGNATURE_INPUT'`, which requires the holder key to sign the SHA-512 of the document signature input in `DeviceSigned`; results without the option do not change.
+- With the option, the MSO must grant exactly that element in `keyAuthorizations`; a credential with this grant is `UNSUPPORTED` in every entry without the option, so issue it only for relying parties that select it.
+- `prepareHolderAuthentication` accepts `approvedSignatureInput`; pass the `tbs` that `prepareDocumentSignature` returns.
+- `verifySignedDocument`, `evaluateSignedDocument`, `verifySigningCredential` and `verifyHolderAuthentication` refuse `holderApproval` with `MDOC_HOLDER_APPROVAL_MODE`, because they do not see both signatures.
+- An approval shows a signature of the holder key, not that a person saw the document.
+
 ## Draft 01 snapshot: identifier list from the MSO
 
 - The complete v3 entries accept `statusReference: 'MSO_IDENTIFIER_LIST'`, which reads `identifier_list` from the MSO `status` and gives `resolveStatus` a `reference` with `uri` and `id` instead of `idx`; results with the other values do not change.

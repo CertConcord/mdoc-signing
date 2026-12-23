@@ -65,6 +65,7 @@
     "vectors/pqc-mso-status.json": "f574d10051484671eb1b36dfab3c8fb276a89788bd07216642f05d00f08960df",
     "vectors/pq-status-x5chain.json": "be2a16cc656f5a6ebd2b035c728c51eb8c31ca4e43f86874bb11df184e449311",
     "vectors/pqc-mso-trust-point.json": "ebeb2a56f1b198d6719e98b491b7127267a430d20fb400846bca506bd84eb13a",
-    "vectors/pqc-mso-identifier-list.json": "d3d55f2e8e609c679153abde440be1d5607cf45a046eb89d73eb5aa6cb371acb"
+    "vectors/pqc-mso-identifier-list.json": "d3d55f2e8e609c679153abde440be1d5607cf45a046eb89d73eb5aa6cb371acb",
+    "vectors/pqc-holder-approval.json": "b43077ed41d36ba0be083f902841fb311958d7c696c0f0cb96e54a4c2ee86172"
   }
 }

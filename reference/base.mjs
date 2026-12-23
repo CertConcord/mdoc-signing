@@ -128,6 +128,18 @@ function requireDeviceKeyInfoShape(keyInfo) {
     requireThat(labels instanceof Map && [...labels.keys()].every(label => typeof label !== 'string'), 'MDOC_FIELDS');
   }
 }
+// The one device-signed element that a caller can select, and the only grant that admits it.
+export const HOLDER_APPROVAL_NAMESPACE = 'org.certconcord.signer.1.device';
+export const HOLDER_APPROVAL_ELEMENT = 'document_approval';
+function grantsHolderApproval(authorizations) {
+  const elements = authorizations.get('dataElements'), names = elements?.get(HOLDER_APPROVAL_NAMESPACE);
+  return authorizations.size === 1 && elements?.size === 1 &&
+    names?.length === 1 && names[0] === HOLDER_APPROVAL_ELEMENT;
+}
+// An entry that does not see the holder proof refuses the option instead of ignoring it.
+export function refuseHolderApproval(holderApproval) {
+  requireThat(holderApproval === undefined, 'MDOC_HOLDER_APPROVAL_MODE', 'UNSUPPORTED');
+}
 // Classical key types that v2 does not admit (everything except P-256) are UNSUPPORTED.
 // Malformed keys of an admitted type, and other algorithm families, stay INVALID.
 const classicalKeyTypes = ['ec', 'rsa', 'rsa-pss', 'dsa', 'ed25519', 'ed448', 'x25519', 'x448', 'dh'];
@@ -217,7 +229,7 @@ function selectedIssuerCredential(credential, boundedStructured = false) {
 }
 
 function issuerSignedFacts(credential, { issuerKey, certificate, docType = SIGNING_DOCTYPE, allowPartial = false,
-  allowSingleCertificateArray = true }, at, selectedBytes) {
+  allowSingleCertificateArray = true }, at, selectedBytes, admitApprovalGrant = false) {
   const bytes = selectedBytes ?? selectedIssuerCredential(credential);
   const is = decode(bytes);
   fields(is, ['nameSpaces', 'issuerAuth']);
@@ -278,8 +290,10 @@ function issuerSignedFacts(credential, { issuerKey, certificate, docType = SIGNI
   }
   if (!allowPartial) requireThat(claims.size === digests.size, 'MDOC_INCOMPLETE_ISSUANCE');
   const keyInfo = get(mso, 'deviceKeyInfo');
-  extended = hasUnselectedMember(keyInfo, ['deviceKey']) || extended;
+  extended = hasUnselectedMember(keyInfo, ['deviceKey'], admitApprovalGrant ? ['keyAuthorizations'] : []) || extended;
   requireDeviceKeyInfoShape(keyInfo);
+  const approvalGranted = admitApprovalGrant && keyInfo.has('keyAuthorizations');
+  if (approvalGranted) extended = !grantsHolderApproval(keyInfo.get('keyAuthorizations')) || extended;
   requireAdmittedDeviceKey(get(keyInfo, 'deviceKey'));
   const holderJWK = coseJWK(get(keyInfo, 'deviceKey'));
   requireThat(get(keyInfo, 'deviceKey').size === (holderJWK.kty === 'AKP' ? 3 : 4), 'MDOC_DEVICE_KEY_FIELDS');
@@ -292,7 +306,8 @@ function issuerSignedFacts(credential, { issuerKey, certificate, docType = SIGNI
     issuerSigned: is, credential: bytes, issuerAuthBytes: encode(auth.value),
     certificateBytes: ownedBytes(ds.certificate.raw),
     certificateChain: auth.certificates.map(ownedBytes),
-    certificateBound: auth.certificateBound, validity };
+    certificateBound: auth.certificateBound, validity,
+    ...(admitApprovalGrant ? { approvalGranted } : {}) };
 }
 
 // Original-byte mathematics and structure only, with no evaluation time or admission verdict.
@@ -302,9 +317,9 @@ export function inspectIssuerSigned(credential, options = {}) {
   return issuerSignedFacts(credential, { issuerKey, certificate, docType, allowPartial }, undefined, selectedBytes);
 }
 
-function issuerSignedAt(credential, options, at, selectedBytes) {
+function issuerSignedAt(credential, options, at, selectedBytes, admitApprovalGrant) {
   requireThat(integer(at), 'MDOC_STATE_TIME');
-  return issuerSignedFacts(credential, options, at, selectedBytes);
+  return issuerSignedFacts(credential, options, at, selectedBytes, admitApprovalGrant);
 }
 
 // Cryptographic issuer authentication at an explicit time. This does not admit an issuer.
@@ -339,6 +354,14 @@ export function verifyIssuerSignedDeferred(credential, options = {}) {
   requireThat(facts.issuerAlgorithm === -7 && facts.certificateBound,
     'MDOC_LEGACY_AUTHENTICATION_REQUIRED');
   return { ...facts, overall: 'INDETERMINATE', reason: 'MDOC_CLASSICAL_S2_PENDING' };
+}
+
+// For the presentation entry only: admit the holder approval grant. The entry must still check
+// the approval, so this is not final admission.
+export function verifyIssuerSignedForApproval(credential, { issuerKey, certificate, docType, at }) {
+  const facts = issuerSignedAt(credential, { issuerKey, certificate, docType }, at,
+    selectedIssuerCredential(credential, true), true);
+  return { ...facts, overall: 'INDETERMINATE', reason: 'MDOC_HOLDER_APPROVAL_PENDING' };
 }
 
 export function issueIssuerSigned({ namespaces, holderJWK, certificate, privateKey, docType = SIGNING_DOCTYPE, signed, validFrom, validUntil, statusList }) {
@@ -398,7 +421,7 @@ function throwSelectedMissingStatus() {
   try { requireThat(false, 'MDOC_STATUS_MISSING', 'INDETERMINATE'); }
   catch (error) { selectedMissingStatusFailures.add(error); throw error; }
 }
-function verifySigningCredentialInternal(credential, options = {}, deferMissingStatus = false, selectedBytes) {
+function verifySigningCredentialInternal(credential, options = {}, deferMissingStatus = false, selectedBytes, admitApprovalGrant) {
   const {
   issuerKey, certificate, docType = SIGNING_DOCTYPE, namespace = SIGNING_NAMESPACE,
   profileID = BASE_PROFILE, documentKeyMode = 'INDEPENDENT_PQ', authorizeIssuer, resolveStatus,
@@ -413,7 +436,7 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
   // The ES256 issuerAuth deadline is judged once below, after the selected profile admits v2.
   // Only v3 refuses an x5chain array of one certificate; as a shape error it precedes every UNSUPPORTED result.
   const validated = issuerSignedAt(credential, { issuerKey, certificate, docType, allowPartial: false,
-    allowSingleCertificateArray: profileID !== BASE_PROFILE }, stateTime, selectedBytes);
+    allowSingleCertificateArray: profileID !== BASE_PROFILE }, stateTime, selectedBytes, admitApprovalGrant);
   requireThat(validated.certificateBound, 'MDOC_CERTIFICATE_BINDING_REQUIRED');
   // Only the caller selects the MSO reference and its mechanism, and only for v3.
   const msoMechanism = profileID === BASE_PROFILE ? MSO_MECHANISMS.get(statusReference) : undefined;
@@ -540,6 +563,7 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
 
 export function verifySigningCredential(credential, options) {
   const selectedBytes = selectedIssuerCredential(credential, true);
+  refuseHolderApproval(options?.holderApproval);
   return verifySigningCredentialInternal(credential, options, false, selectedBytes).result;
 }
 
@@ -607,12 +631,21 @@ export function verifyDocumentSignature(signature, document, options) {
   return { tbs: received.tbs, signature: nativeUint8Copy(value[3]) };
 }
 export function verifySignedDocument(document, signature, credential, options) {
+  return signedDocument(document, signature, credential, options, false);
+}
+// For the presentation entry only: admit the holder approval grant. The entry must still check
+// the approval, so this is not final admission.
+export function verifySignedDocumentForApproval(document, signature, credential, options) {
+  return { ...signedDocument(document, signature, credential, options, true),
+    overall: 'INDETERMINATE', reason: 'MDOC_HOLDER_APPROVAL_PENDING' };
+}
+function signedDocument(document, signature, credential, options, admitApprovalGrant) {
   let byteInputs;
   try { byteInputs = isNativeBuffer(document) && isNativeBuffer(signature) && isNativeBuffer(credential); }
   catch { throw new Error('Untrusted document input type could not be checked'); }
   requireThat(byteInputs, 'MDOC_DOCUMENT_BYTES');
   const signatureView = boundedCborView(signature), credentialView = boundedCborView(credential);
-  let retainedDocument, retainedSignature, retainedCredential, retainedOptions;
+  let retainedDocument, retainedSignature, retainedCredential, retainedOptions, holderApproval;
   try {
     retainedDocument = nativeUint8Copy(document);
     retainedSignature = nativeUint8Copy(signatureView);
@@ -650,11 +683,13 @@ export function verifySignedDocument(document, signature, credential, options) {
       documentKeyMode, authorizeIssuer, resolveStatus, stateTime,
       knowledgeTime, allowLegacyClassical, classicalDeadlines, classicalCoverage,
       historicalS2, authorizeStatusIssuer, statusReference, statusTrustPoint };
+    ({ holderApproval } = options);
   } catch { throw new Error('Untrusted document inputs could not be copied'); }
+  refuseHolderApproval(holderApproval);
   // Validate the S2 options and fix the deadline table before any callback can alter the caller's object.
   Object.assign(retainedOptions, selectClassicalOptions(retainedOptions));
   const { result: validated, pendingStatusMissing } =
-    verifySigningCredentialInternal(retainedCredential, retainedOptions, true);
+    verifySigningCredentialInternal(retainedCredential, retainedOptions, true, undefined, admitApprovalGrant);
   let documentSignature;
   try {
     documentSignature = verifyDocumentSignature(retainedSignature, retainedDocument,
