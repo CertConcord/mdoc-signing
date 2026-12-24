@@ -11,6 +11,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const registry = new Map([
   ['build-pqc-ca-key-role.mjs', ['pqc-ca-key-role.json']],
   ['build-pqc-certificate-extensions.mjs', ['pqc-certificate-extensions.json']],
+  ['build-pqc-certificate-form.mjs', ['pqc-certificate-form.json']],
   ['build-pqc-certificate-key-usage.mjs', ['pqc-certificate-key-usage.json']],
   ['build-pqc-certificate-path-policy.mjs', ['pqc-certificate-path-policy.json']],
   ['build-pqc-device-key-algorithm.mjs', ['pqc-device-key-algorithm.json']],
@@ -33,6 +34,7 @@ const registry = new Map([
   ['build-pqc-large-critical.mjs', ['pqc-document-large-critical.json']],
   ['build-pqc-issuer-items.mjs', ['pqc-issuer-items.json']],
   ['build-pqc-issuer-preparation.mjs', ['pqc-issuer-preparation.json']],
+  ['build-pqc-openid4vp-session.mjs', ['pqc-openid4vp-session.json']],
   ['build-pqc-mso-extensions.mjs', ['pqc-mso-extensions.json']],
   ['build-pqc-mso-identifier-list.mjs', ['pqc-mso-identifier-list.json']],
   ['build-pqc-mso-status.mjs', ['pqc-mso-status.json']],
@@ -70,6 +72,7 @@ const catalog = JSON.parse(readFileSync(join(root, 'cases.json'), 'utf8')).cases
 const replay = new Map([
   ['build-pqc-ca-key-role.mjs', 'pqc-ca-key-role.test.mjs'],
   ['build-pqc-certificate-extensions.mjs', 'pqc-certificate-extensions.test.mjs'],
+  ['build-pqc-certificate-form.mjs', 'pqc-certificate-extensions.test.mjs'],
   ['build-pqc-certificate-key-usage.mjs', 'pqc-certificate-extensions.test.mjs'],
   ['build-pqc-certificate-path-policy.mjs', 'pqc-certificate-path-policy.test.mjs'],
   ['build-pqc-device-key-algorithm.mjs', 'pqc-device-key-algorithm.test.mjs'],
@@ -91,6 +94,7 @@ const replay = new Map([
   ['build-pqc-large-critical.mjs', 'document-large-critical.test.mjs'],
   ['build-pqc-issuer-items.mjs', 'pqc-issuer-items.test.mjs'],
   ['build-pqc-issuer-preparation.mjs', 'pqc-issuer-preparation.test.mjs'],
+  ['build-pqc-openid4vp-session.mjs', 'pqc-openid4vp-session.test.mjs'],
   ['build-pqc-mso-extensions.mjs', 'pqc-mso-extensions.test.mjs'],
   ['build-pqc-mso-identifier-list.mjs', 'pqc-mso-identifier-list.test.mjs'],
   ['build-pqc-mso-status.mjs', 'pqc-mso-status.test.mjs'],

@@ -211,7 +211,8 @@
     "IANA COSE Algorithms registry snapshot retrieved 2026-11-27",
     "IANA PKIX Extended Key Purpose registry status-signing OID snapshot retrieved 2026-12-02",
     "public WG10 algorithm-suite boundary for issuerAuth and DeviceAuth",
-    "OpenID4VP 1.0 appendix B.2.1 mdoc transaction data"
+    "OpenID4VP 1.0 appendix B.2.1 mdoc transaction data",
+    "OpenID4VP 1.0 appendix B.2.6 handover and SessionTranscript, section 5.2 nonce, section 5.9.3 and appendix A.2 origin prefix"
   ],
   "publishedBaseline": {
     "status": "published; DIS successor under development",

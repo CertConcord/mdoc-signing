@@ -7,7 +7,7 @@ const length = size => size < 128 ? Buffer.from([size]) : (() => {
   for (let value = size; value; value = Math.floor(value / 256)) bytes.unshift(value & 255);
   return Buffer.from([0x80 | bytes.length, ...bytes]);
 })();
-const tlv = (tag, value) => Buffer.concat([Buffer.from([tag]), length(value.length), value]);
+const tlv = (tag, value) => Buffer.concat([Buffer.from([tag].flat()), length(value.length), value]);
 const seq = (...values) => tlv(0x30, Buffer.concat(values));
 const set = (...values) => tlv(0x31, Buffer.concat(values));
 const octet = value => tlv(0x04, value);
@@ -56,6 +56,8 @@ export const certificateExtension = {
     for (const bit of bits) value[bit >> 3] |= 0x80 >> (bit & 7);
     return extension('2.5.29.15', bitString(value, 7 - (last & 7)), critical);
   },
+  // Any BIT STRING content, for keyUsage values that are not DER.
+  keyUsageOctets: (unused, ...octets) => extension('2.5.29.15', bitString(Buffer.from(octets), unused)),
   extendedKeyUsage: id => extension('2.5.29.37', seq(oid(id))),
   permittedDNS: domain => extension('2.5.29.30',
     seq(tlv(0xa0, seq(tlv(0x82, Buffer.from(domain)))))),
@@ -64,7 +66,7 @@ export const certificateExtension = {
 };
 
 export function syntheticPqcCertificate({ subjectKey, signerKey, subject, issuer, serial, at, ca,
-  extendedKeyUsage = '1.0.18013.5.1.2', extensions: selectedExtensions }) {
+  extendedKeyUsage = '1.0.18013.5.1.2', extensions: selectedExtensions, extensionsTag = 0xa3 }) {
   const signerOid = signatureOids[signerKey.asymmetricKeyType];
   if (!signerOid || !['ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'].includes(subjectKey.asymmetricKeyType))
     throw new Error('Synthetic certificate requires ML-DSA keys and an ML-DSA-65 or ML-DSA-87 signer');
@@ -76,7 +78,7 @@ export function syntheticPqcCertificate({ subjectKey, signerKey, subject, issuer
   if (!selectedExtensions && !ca) extensions.push(extension('2.5.29.37', seq(oid(extendedKeyUsage))));
   const tbs = seq(tlv(0xa0, integer(2)), integer(serial), signatureAlgorithm, name(issuer),
     seq(utc(at - 60), utc(at + 86400)), name(subject),
-    subjectKey.export({ type: 'spki', format: 'der' }), tlv(0xa3, seq(...extensions)));
+    subjectKey.export({ type: 'spki', format: 'der' }), tlv(extensionsTag, seq(...extensions)));
   const der = seq(tbs, signatureAlgorithm, bitString(sign(null, tbs, signerKey)));
   const certificate = new X509Certificate(der);
   if (!certificate.verify(createPublicKey(signerKey)))

@@ -55,6 +55,7 @@
     "vectors/pq-status-validity-priority.json": "99d0752f0fed28ad427b22d83a711364ec595a3998d316460a33839c8fe5f8ec",
     "vectors/historical-v2-deferred-s2.json": "3154a75b5291b74764c2311e23286bcd97eb3dc951d4af3b36d43adb983b0c96",
     "vectors/pqc-certificate-extensions.json": "ac1eb542d52b710cf4788e92ee90599e6e26720c2624a640ed62a70e002ece58",
+    "vectors/pqc-certificate-form.json": "78b1591a2ddac87932ebc99fde15c456c4f6971d6f85c50b5fd9a37575310796",
     "vectors/pqc-certificate-key-usage.json": "d45e53deae744cbe56691b4912c3198dc320f1115244700b3b14ebebbde24bb4",
     "vectors/pqc-certificate-path-policy.json": "0131ba29856b7e9b7c13c9f9ff4a6b83889b87dbe7d4c35319a7bf9235a4c6bb",
     "vectors/pqc-issuer-certificate-headers.json": "48a948a308462269c9f018ecdb5a2122f0009eb1cfbaea66f480c7cf2178c4fc",
@@ -71,6 +72,7 @@
     "vectors/pqc-device-key-algorithm.json": "008486b85fc1221c38294242acbe57844f3b3fdd756aa8bce76f9aa541ce832e",
     "vectors/pqc-profile-87.json": "60027047191b65286452c5003f388a40b1e631c75f69aa4af582b9cef5836a45",
     "vectors/pqc-document-hash-envelope.json": "99d16d24e0477565c72a40103095b58ccf876ee38611c61b356cb8cfe665e87d",
-    "vectors/pqc-issuer-preparation.json": "f044122c7daa36bee7040e7ef72a151047bad3a129d3f80198127859f3af1a33"
+    "vectors/pqc-issuer-preparation.json": "f044122c7daa36bee7040e7ef72a151047bad3a129d3f80198127859f3af1a33",
+    "vectors/pqc-openid4vp-session.json": "76f2b4078af5cace5d45674d883bdf81d74a2bbaa470328b239c027a5a2e7e16"
   }
 }

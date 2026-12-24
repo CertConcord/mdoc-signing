@@ -2,6 +2,16 @@
 
 Each section describes one public snapshot, newest first, and lists what a consumer sees.
 
+## Draft 01 snapshot: stricter certificate encoding and session transcripts for OpenID4VP
+
+- A certificate whose extensions field has its tag in the long form was accepted as a certificate without extensions, so its keyUsage and critical extensions were not checked. It is now refused: `INVALID` with `MDOC_PQC_TRUST_PATH` in the certificate path of a post-quantum profile, and `INVALID` status evidence for a status certificate.
+- A keyUsage with trailing zero bits was accepted and is now refused in the same places. Reissue such a certificate with the DER form of keyUsage.
+- `issueIssuerSigned` and `prepareIssuerSigned` signed or prepared credentials under such an issuer certificate. They now refuse an issuer certificate with malformed extensions: `INVALID` with `MDOC_CERTIFICATE_ENCODING`, or with `MDOC_CERTIFICATE_CHAIN` when `certificateChain` is present. A chain certificate with such a keyUsage is refused in the same way.
+- `openid4vpSessionTranscript` makes the `SessionTranscript` of OpenID4VP 1.0 appendix B.2.6 from the values of a request, for redirects and for the Digital Credentials API. `prepareHolderAuthentication`, `verifyHolderAuthentication` and `verifyPresentedSignedDocument` accept its result; the function does not change their results.
+- `encryptionKeyThumbprint` must be stated: 32 bytes, or `null` when the response is not encrypted. Missing, unknown or unsuitable options are `INVALID` (`MDOC_OPENID4VP_SESSION`).
+- `reference/openid4vp-session.mjs` is a new module in `runtime.json`; copy it with the other modules.
+- The draft now states by which measure it compares SHA-512 with each parameter set in the hash envelope form. Results do not change.
+
 ## Draft 01 snapshot: issuance with an external issuer key
 
 - `prepareIssuerSigned` returns the bytes to sign and `finish(signature)`, for an issuer key in a hardware module or a remote service. The signer uses pure ML-DSA with an empty context.

@@ -7,7 +7,7 @@ import { isNativeBuffer, nativeUint8Copy } from './native-bytes.mjs';
 import { classicalTier, requireClassicalCoverage, selectClassicalException,
   selectClassicalOptions } from './classical-deadline.mjs';
 import { verifyLegacyStatusToken } from './legacy-status-token.mjs';
-import { certificateRolesHold, hasUnsupportedCriticalExtension } from './certificate-extensions.mjs';
+import { certificateExtensionsReadable, certificateRolesHold, hasUnsupportedCriticalExtension } from './certificate-extensions.mjs';
 import { BASE_PROFILE, PQ87_PROFILE, selectPqProfile } from './profiles.mjs';
 
 export const SIGNING_DOCTYPE = 'org.certconcord.signer.1';
@@ -447,6 +447,7 @@ function issuerPreparation({ namespaces, holderJWK, certificate, certificateChai
   const chain = issuerChain(certificateChain);
   if (chain.length) requireIssuerChain(ds.certificate, chain, validFrom,
     createPublicKey({ key: coseJWK(deviceKey), format: 'jwk' }));
+  else requireThat(certificateExtensionsReadable(selectedCertificate), 'MDOC_CERTIFICATE_ENCODING');
   const nameSpaces = new Map(), valueDigests = new Map();
   let namespaceStatus = false;
   for (const [namespace, data] of issuerEntries(namespaces, 'MDOC_NAMESPACES')) {

@@ -1,21 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createPublicKey, generateKeyPairSync, verify, X509Certificate } from 'node:crypto';
-import { evaluateSignedDocument, verifyDocumentSignature, verifyIssuerSigned } from './base.mjs';
+import { createPublicKey, generateKeyPairSync, sign, verify, X509Certificate } from 'node:crypto';
+import { evaluateSignedDocument, issueIssuerSigned, prepareIssuerSigned, SIGNING_NAMESPACE, verifyDocumentSignature, verifyIssuerSigned } from './base.mjs';
 import { certificateRolesHold, hasUnsupportedCriticalExtension } from './certificate-extensions.mjs';
 import { evaluatePresentedSignedDocument, verifyHolderAuthentication } from './holder-auth.mjs';
 import { decode, get } from './cbor.mjs';
 import { verifyPqStatusToken } from './pq-status-token.mjs';
 
 const load = name => JSON.parse(readFileSync(new URL('../vectors/' + name, import.meta.url)));
-const vectors = load('pqc-certificate-extensions.json'), keyUsageVectors = load('pqc-certificate-key-usage.json');
+const vectors = load('pqc-certificate-extensions.json'), keyUsageVectors = load('pqc-certificate-key-usage.json'),
+  formVectors = load('pqc-certificate-form.json');
 const { base, trust } = vectors;
 const bytes = hex => Buffer.from(hex, 'hex');
 const DOCUMENT_EKU = '1.0.18013.5.1.2';
 const chainOf = entry => get(decode(bytes(entry.credential)), 'issuerAuth')[1].get(33);
 
-for (const { base, trust, cases } of [vectors, keyUsageVectors])
+for (const { base, trust, cases } of [vectors, keyUsageVectors, formVectors])
 for (const entry of cases) test('PQ certificate extensions: ' + entry.id, () => {
   const certificate = bytes(entry.certificate), leaf = new X509Certificate(certificate);
   const chain = chainOf(entry), root = new X509Certificate(bytes(entry.trustAnchorCertificate));
@@ -89,6 +90,18 @@ test('the default status mode checks the document leaf that signs the token', ()
   assert.deepEqual(run('pqc-extensions-invalid-role-before-unsupported'), { status: 'INVALID', overall: 'INVALID' });
 });
 
+test('the default status mode refuses a document leaf that is not DER', () => {
+  const { base, trust, cases } = formVectors;
+  for (const [id, status] of [['control', 'GOOD'], ['leaf-crl-sign', 'INVALID'], ['leaf-unrecognized-critical', 'UNSUPPORTED'],
+    ...['leaf-long-form-tag', 'leaf-crl-sign-long-form-tag', 'leaf-unrecognized-critical-long-form-tag',
+      'leaf-key-usage-trailing-zero-bits', 'leaf-key-usage-trailing-zero-octet'].map(value => [value, 'INVALID'])]) {
+    const { certificate } = cases.find(value => value.id === 'pqc-certificate-form-' + id);
+    assert.equal(verifyPqStatusToken({ evidence: base.statusEvidence, reference: { uri: trust.statusURI, idx: 1 },
+      certificate: bytes(certificate), stateTime: base.stateTime, knowledgeTime: base.knowledgeTime,
+      statusAlgorithm: 'ML-DSA-65' }, { selectedURI: trust.statusURI }).status, status, id);
+  }
+});
+
 test('a direct external status call checks the document leaf before list authorization', () => {
   const find = id => vectors.cases.find(value => value.id === id);
   const statusCertificate = bytes(find('pqc-extensions-external-status-control').statusCertificate);
@@ -157,7 +170,7 @@ test('ML-DSA keyUsage excludes encipherment and agreement bits, and keyCertSign 
   // keyEncipherment, dataEncipherment, keyAgreement and encipherOnly, then decipherOnly in the second octet.
   const forbidden = [[0x20], [0x10], [0x08], [0x01], [0, 0x80]];
   const withBit = (required, [first, second]) => second === undefined ?
-    usage(first === 1 ? 0 : 2, required | first) : usage(7, required, second);
+    usage(Math.min(...[required, first].map(value => 31 - Math.clz32(value))), required | first) : usage(7, required, second);
   for (const bit of forbidden) {
     assert.equal(certificateRolesHold(leafPath(ee, withBit(0x80, bit))), false);
     assert.equal(certificateRolesHold(caPath(ca, withBit(0x04, bit))), false);
@@ -197,4 +210,82 @@ test('only processed critical extensions are supported for each role', () => {
         assert.equal(hasUnsupportedCriticalExtension(path(ca, extension(id, [5, 0], absent))), false);
     }
   }
+});
+
+test('keyUsage ends with the last bit that is set and its unused bits are zero', () => {
+  for (const bits of [[7, 0x80], [6, 0xc0]]) assert.equal(certificateRolesHold(leafPath(ee, usage(...bits))), true);
+  for (const bits of [[6, 0x80], [0, 0x80], [5, 0xc0], [7, 0x80, 0], [0, 0x80, 0], [7, 0xc0]])
+    assert.equal(certificateRolesHold(leafPath(ee, usage(...bits))), false);
+});
+
+test('the extensions are read only from their place in the certificate', () => {
+  const list = tlv(0x30, ee), field = tlv(0xa3, list), unique = [tlv(0x81, [0, 1]), tlv(0x82, [0, 1])];
+  const version = tlv(0xa0, [2, 1, 2]), validity = tlv(0x30, time('260101000000Z'), time('270101000000Z'));
+  const start = [version, [2, 1, 1], algorithm, name('issuer'), validity, name('subject')];
+  const holds = (...fields) => certificateRolesHold([tlv(0x30, tlv(0x30, ...fields), algorithm, tlv(3, [0, 0]))]);
+  for (const tail of [[], [field], [...unique, field], [unique[0], field], [unique[1], field], unique])
+    assert.equal(holds(...start, publicKey, ...tail), true);
+  assert.equal(holds(...start.slice(1), publicKey, field), true);
+  for (const tail of [
+    [field, field], [field, unique[0]], [unique[1], unique[0], field], [unique[0], unique[0], field],
+    [tlv(0xa1, tlv(3, [0, 1])), field], [field, tlv(0xa4, list)], [tlv(0xa4, list)], [tlv(0x83, list)], [tlv(5)],
+    // The same tag in the long form of X.690 section 8.1.2.4, also with an extra octet.
+    ...[[0xbf, 0x03], [0xbf, 0x80, 0x03]].map(tag => [Buffer.concat([Buffer.from(tag), field.subarray(1)])]),
+  ]) assert.equal(holds(...start, publicKey, ...tail), false);
+  assert.equal(holds(...start, field, publicKey), false);
+  assert.equal(holds(field, ...start, publicKey), false);
+  assert.equal(holds(...start, field), false);
+});
+
+test('no field of a certificate has a tag in the long form', () => {
+  const longForm = (tag, element) => Buffer.concat([Buffer.from([tag | 0x1f, tag & 0x1f]), element.subarray(1)]);
+  const nested = value => certificateRolesHold([certificate([value])]);
+  assert.equal(nested(ee), true);
+  assert.equal(nested(longForm(0x30, ee)), false);
+  assert.equal(nested(extension('551d13', longForm(0x30, tlv(0x30)))), false);
+  // Fields beside the TBSCertificate are read too: the reader steps over them.
+  const outer = (...more) => certificateRolesHold([tlv(0x30, certificate([ee]).subarray(4), ...more)]);
+  assert.equal(outer(), true);
+  assert.equal(outer([0x1f, 1, 0]), false);
+  assert.throws(() => hasUnsupportedCriticalExtension([longForm(0x30, certificate([ee]))]), /Malformed/);
+});
+
+test('issuance refuses a certificate with malformed extensions, with and without a chain', () => {
+  const [upper, leaf, holder] = Array.from({ length: 3 }, () => generateKeyPairSync('ml-dsa-65'));
+  const signed = (extensions, tag, subject, issuer, key, signer) => {
+    const field = tlv(0xa3, tlv(0x30, ...extensions)).subarray(1);
+    const tbs = tlv(0x30, tlv(0xa0, [2, 1, 2]), [2, 1, 1], algorithm, name(issuer),
+      tlv(0x30, time('260101000000Z'), time('270101000000Z')), name(subject),
+      key.publicKey.export({ type: 'spki', format: 'der' }), Buffer.concat([Buffer.from(tag), field]));
+    return tlv(0x30, tbs, algorithm, tlv(3, [0], sign(null, tbs, signer.privateKey)));
+  };
+  const DER = [0xa3], LONG_FORM = [0xbf, 0x03], at = 1795740000, critical = extension('883701', [5, 0]);
+  const leafWith = (extensions, tag = DER) => signed(extensions, tag, 'leaf', 'upper', leaf, upper);
+  const upperWith = (extensions, tag = DER) => signed(extensions, tag, 'upper', 'root', upper, upper);
+  const goodUpper = upperWith([ca, certSign]), goodLeaf = leafWith([ee, signing]);
+  const issue = (certificate, chainCertificate) => {
+    const options = { namespaces: { [SIGNING_NAMESPACE]: { element: 1 } }, certificate, signed: at, validFrom: at,
+      validUntil: at + 60, holderJWK: holder.publicKey.export({ format: 'jwk' }),
+      ...(chainCertificate ? { certificateChain: [chainCertificate] } : {}) };
+    const [prepared, issued] = [() => prepareIssuerSigned(options).tbs,
+      () => issueIssuerSigned({ ...options, privateKey: leaf.privateKey })].map(run => {
+      try { return run().length > 0 && 'ISSUED'; } catch (error) { return error.overall + '/' + error.code; }
+    });
+    assert.equal(prepared, issued);
+    return issued;
+  };
+  const malformedChain = 'INVALID/MDOC_CERTIFICATE_CHAIN';
+  assert.equal(issue(goodLeaf), 'ISSUED');
+  assert.equal(issue(goodLeaf, goodUpper), 'ISSUED');
+  for (const certificate of [leafWith([ee, signing], LONG_FORM), leafWith([ee, usage(1, 2)], LONG_FORM),
+    leafWith([ee, signing, critical], LONG_FORM), leafWith([ee, usage(0, 0x80)]), leafWith([ee, ee]),
+    leafWith([extension('551d13', [5, 0])])]) {
+    assert.equal(issue(certificate), 'INVALID/MDOC_CERTIFICATE_ENCODING');
+    assert.equal(issue(certificate, goodUpper), malformedChain);
+  }
+  for (const certificate of [upperWith([ca, certSign], LONG_FORM), upperWith([ca, usage(0, 4)])])
+    assert.equal(issue(goodLeaf, certificate), malformedChain);
+  // Without a chain, issuance leaves the use that the extensions permit to the verifier.
+  assert.equal(issue(leafWith([ee, usage(1, 2)])), 'ISSUED');
+  assert.equal(issue(leafWith([ee, signing, critical])), 'ISSUED');
 });
