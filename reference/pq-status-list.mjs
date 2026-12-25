@@ -259,7 +259,8 @@ export function evaluateStatusToken(format, request, options) {
     const status = STATUS_TYPES[format.value(claims, entry, widths)];
     if (knowledgeTime >= claims.exp || knowledgeTime - claims.iat >= claims.ttl)
       return decision('STALE');
-    if (stateTime < claims.iat || stateTime >= claims.exp) return decision('UNKNOWN');
+    // Here stateTime <= knowledgeTime < exp, so only the start of the interval is left to compare.
+    if (stateTime < claims.iat) return decision('UNKNOWN');
     return status === undefined ? decision('UNSUPPORTED') : decision(status, selected.name);
   } catch { return decision('INVALID'); }
 }

@@ -1,0 +1,214 @@
+{
+  "schemaVersion": 1,
+  "profile": "mdoc-signing-cbor-boundaries",
+  "scope": "CBOR at the limits of the decoder and just past them: shortest integer forms, reserved additional information, depth and declared length",
+  "cases": [
+    {
+      "id": "cbor-boundary-one-octet-too-small",
+      "hex": "1817",
+      "expected": {
+        "overall": "INVALID",
+        "reason": "CBOR_NONMINIMAL"
+      }
+    },
+    {
+      "id": "cbor-boundary-one-octet-smallest",
+      "hex": "1818",
+      "value": 24,
+      "expected": {
+        "overall": "VALID"
+      }
+    },
+    {
+      "id": "cbor-boundary-two-octets-too-small",
+      "hex": "1900ff",
+      "expected": {
+        "overall": "INVALID",
+        "reason": "CBOR_NONMINIMAL"
+      }
+    },
+    {
+      "id": "cbor-boundary-two-octets-smallest",
+      "hex": "190100",
+      "value": 256,
+      "expected": {
+        "overall": "VALID"
+      }
+    },
+    {
+      "id": "cbor-boundary-four-octets-too-small",
+      "hex": "1a0000ffff",
+      "expected": {
+        "overall": "INVALID",
+        "reason": "CBOR_NONMINIMAL"
+      }
+    },
+    {
+      "id": "cbor-boundary-four-octets-smallest",
+      "hex": "1a00010000",
+      "value": 65536,
+      "expected": {
+        "overall": "VALID"
+      }
+    },
+    {
+      "id": "cbor-boundary-eight-octets-too-small",
+      "hex": "1b00000000ffffffff",
+      "expected": {
+        "overall": "INVALID",
+        "reason": "CBOR_NONMINIMAL"
+      }
+    },
+    {
+      "id": "cbor-boundary-eight-octets-smallest",
+      "hex": "1b0000000100000000",
+      "value": 4294967296,
+      "expected": {
+        "overall": "VALID"
+      }
+    },
+    {
+      "id": "cbor-boundary-reserved-28-major-0",
+      "hex": "1c",
+      "expected": {
+        "overall": "INVALID",
+        "reason": "CBOR_INDEFINITE"
+      }
+    },
+    {
+      "id": "cbor-boundary-reserved-28-major-1",
+      "hex": "3c",
+      "expected": {
+        "overall": "INVALID",
+        "reason": "CBOR_INDEFINITE"
+      }
+    },
+    {
+      "id": "cbor-boundary-reserved-28-major-2",
+      "hex": "5c",
+      "expected": {
+        "overall": "INVALID",
+        "reason": "CBOR_INDEFINITE"
+      }
+    },
+    {
+      "id": "cbor-boundary-reserved-28-major-3",
+      "hex": "7c",
+      "expected": {
+        "overall": "INVALID",
+        "reason": "CBOR_INDEFINITE"
+      }
+    },
+    {
+      "id": "cbor-boundary-reserved-28-major-4",
+      "hex": "9c",
+      "expected": {
+        "overall": "INVALID",
+        "reason": "CBOR_INDEFINITE"
+      }
+    },
+    {
+      "id": "cbor-boundary-reserved-28-major-5",
+      "hex": "bc",
+      "expected": {
+        "overall": "INVALID",
+        "reason": "CBOR_INDEFINITE"
+      }
+    },
+    {
+      "id": "cbor-boundary-reserved-28-major-6",
+      "hex": "dc",
+      "expected": {
+        "overall": "INVALID",
+        "reason": "CBOR_INDEFINITE"
+      }
+    },
+    {
+      "id": "cbor-boundary-reserved-28-major-7",
+      "hex": "fc",
+      "expected": {
+        "overall": "INVALID",
+        "reason": "CBOR_INDEFINITE"
+      }
+    },
+    {
+      "id": "cbor-boundary-array-32-levels",
+      "hex": "8181818181818181818181818181818181818181818181818181818181818100",
+      "expected": {
+        "overall": "VALID"
+      }
+    },
+    {
+      "id": "cbor-boundary-array-33-levels",
+      "hex": "818181818181818181818181818181818181818181818181818181818181818100",
+      "expected": {
+        "overall": "INVALID",
+        "reason": "CBOR_LIMIT"
+      }
+    },
+    {
+      "id": "cbor-boundary-tag-32-levels",
+      "hex": "d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d81800",
+      "expected": {
+        "overall": "VALID"
+      }
+    },
+    {
+      "id": "cbor-boundary-tag-33-levels",
+      "hex": "d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d818d81800",
+      "expected": {
+        "overall": "INVALID",
+        "reason": "CBOR_LIMIT"
+      }
+    },
+    {
+      "id": "cbor-boundary-map-32-levels",
+      "hex": "a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a10000",
+      "expected": {
+        "overall": "VALID"
+      }
+    },
+    {
+      "id": "cbor-boundary-map-33-levels",
+      "hex": "a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a100a10000",
+      "expected": {
+        "overall": "INVALID",
+        "reason": "CBOR_LIMIT"
+      }
+    },
+    {
+      "id": "cbor-boundary-array-as-key-at-depth-31",
+      "hex": "818181818181818181818181818181818181818181818181818181818181a18000",
+      "expected": {
+        "overall": "INVALID",
+        "reason": "CBOR_MAP_KEY"
+      }
+    },
+    {
+      "id": "cbor-boundary-array-as-key-at-depth-32",
+      "hex": "81818181818181818181818181818181818181818181818181818181818181a18000",
+      "expected": {
+        "overall": "INVALID",
+        "reason": "CBOR_LIMIT"
+      }
+    },
+    {
+      "id": "cbor-boundary-length-is-max-bytes",
+      "hex": "4501020304",
+      "maxBytes": 5,
+      "expected": {
+        "overall": "INVALID",
+        "reason": "CBOR_TRUNCATED"
+      }
+    },
+    {
+      "id": "cbor-boundary-length-above-max-bytes",
+      "hex": "4601020304",
+      "maxBytes": 5,
+      "expected": {
+        "overall": "INVALID",
+        "reason": "CBOR_LENGTH"
+      }
+    }
+  ]
+}

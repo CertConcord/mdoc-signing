@@ -150,7 +150,7 @@ test('an unknown option name is refused before every other check', () => {
   const both = [[prepareIssuerSigned, options], [issueIssuerSigned, { ...options, privateKey: issuer.privateKey }]];
   for (const [issue, valid] of both) {
     refuses(() => issue(valid), { overall: 'VALID' });
-    for (const name of ['status', 'keyAuthorizations', 'x5chain', 'certificatechain', 'profileID', '', Symbol('statusList')]) {
+    for (const name of ['status', 'keyAuthorizations', 'x5chain', 'certificatechain', 'profileId', '', Symbol('statusList')]) {
       refuses(() => issue({ ...valid, [name]: undefined }), refused);
       refuses(() => issue({ [name]: 1, holderApproval: 'other', signed: 'other', certificate: null }), refused);
       for (const enumerable of [true, false])

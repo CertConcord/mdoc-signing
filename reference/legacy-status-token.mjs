@@ -59,8 +59,9 @@ export function verifyLegacyStatusToken({ evidence, reference, certificate, stat
     insist(reference.idx < list.length * 8);
     const verifiedSignature = Object.freeze({ role: 'STATUS_JWS', algorithm: 'ecdsa-p256',
       signatureHash: sha256(signature), certificateHash: sha256(certificateBytes) });
+    // After the first test stateTime <= knowledgeTime < exp, so only the start of the interval is left to compare.
     const result = knowledgeTime >= claims.exp || knowledgeTime - claims.iat >= claims.ttl ?
-      outcome('STALE') : stateTime < claims.iat || stateTime >= claims.exp ?
+      outcome('STALE') : stateTime < claims.iat ?
         outcome('UNKNOWN') : outcome(list[reference.idx >> 3] &
           (1 << (reference.idx & 7)) ? 'REVOKED' : 'GOOD');
     return { ...result, algorithm: 'ES256', verifiedSignature,
