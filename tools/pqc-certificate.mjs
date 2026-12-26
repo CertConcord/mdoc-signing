@@ -35,8 +35,9 @@ const utc = seconds => {
   return tlv(0x17, Buffer.from(date.slice(2, 4) + date.slice(5, 7) + date.slice(8, 10) +
     date.slice(11, 13) + date.slice(14, 16) + date.slice(17, 19) + 'Z'));
 };
-const extension = (id, value, critical = true) =>
-  seq(oid(id), ...(critical ? [bool(true)] : []), octet(value));
+// A default value is omitted in DER. For certificates that are not DER, 'FALSE' writes it and a number is the octet of the value.
+const flag = value => typeof value === 'number' ? [tlv(0x01, Buffer.from([value]))] : value ? [bool(value !== 'FALSE')] : [];
+const extension = (id, value, critical = true) => seq(oid(id), ...flag(critical), octet(value));
 const signatureOids = { 'ml-dsa-65': '2.16.840.1.101.3.4.3.18', 'ml-dsa-87': '2.16.840.1.101.3.4.3.19' };
 
 const keyUsageBit = bit => bitString(Buffer.from([0x80 >> bit]), 7 - bit);
@@ -44,8 +45,8 @@ const keyUsageBit = bit => bitString(Buffer.from([0x80 >> bit]), 7 - bit);
 const keyUsageBits = ['digitalSignature', 'nonRepudiation', 'keyEncipherment', 'dataEncipherment',
   'keyAgreement', 'keyCertSign', 'cRLSign', 'encipherOnly', 'decipherOnly'];
 export const certificateExtension = {
-  basicConstraints: (ca, pathLength) => extension('2.5.29.19',
-    seq(...(ca ? [bool(true)] : []), ...(pathLength === undefined ? [] : [integer(pathLength)]))),
+  basicConstraints: (ca, pathLength, critical) => extension('2.5.29.19',
+    seq(...flag(ca), ...(pathLength === undefined ? [] : [integer(pathLength)])), critical),
   digitalSignature: extension('2.5.29.15', keyUsageBit(0)),
   keyEncipherment: extension('2.5.29.15', keyUsageBit(2)),
   keyCertSign: extension('2.5.29.15', keyUsageBit(5)),
@@ -58,14 +59,15 @@ export const certificateExtension = {
   },
   // Any BIT STRING content, for keyUsage values that are not DER.
   keyUsageOctets: (unused, ...octets) => extension('2.5.29.15', bitString(Buffer.from(octets), unused)),
-  extendedKeyUsage: id => extension('2.5.29.37', seq(oid(id))),
+  extendedKeyUsage: (id, critical) => extension('2.5.29.37', seq(oid(id)), critical),
   permittedDNS: domain => extension('2.5.29.30',
     seq(tlv(0xa0, seq(tlv(0x82, Buffer.from(domain)))))),
   // ITU-T X.660 reserves the 2.999 arc for examples, so no verifier recognizes this extension.
   example: critical => extension('2.999.1', tlv(0x05, Buffer.alloc(0)), critical),
 };
 
-export function syntheticPqcCertificate({ subjectKey, signerKey, subject, issuer, serial, at, ca,
+// `version` is the content of the version field, or null for no field. An empty `extensions` array gives no extensions field.
+export function syntheticPqcCertificate({ subjectKey, signerKey, subject, issuer, serial, at, ca, version = integer(2),
   extendedKeyUsage = '1.0.18013.5.1.2', extensions: selectedExtensions, extensionsTag = 0xa3 }) {
   const signerOid = signatureOids[signerKey.asymmetricKeyType];
   if (!signerOid || !['ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'].includes(subjectKey.asymmetricKeyType))
@@ -76,9 +78,10 @@ export function syntheticPqcCertificate({ subjectKey, signerKey, subject, issuer
     extension('2.5.29.15', ca ? bitString(Buffer.from([0x06]), 1) : bitString(Buffer.from([0x80]), 7)),
   ];
   if (!selectedExtensions && !ca) extensions.push(extension('2.5.29.37', seq(oid(extendedKeyUsage))));
-  const tbs = seq(tlv(0xa0, integer(2)), integer(serial), signatureAlgorithm, name(issuer),
+  const tbs = seq(...(version === null ? [] : [tlv(0xa0, version)]), integer(serial), signatureAlgorithm, name(issuer),
     seq(utc(at - 60), utc(at + 86400)), name(subject),
-    subjectKey.export({ type: 'spki', format: 'der' }), tlv(extensionsTag, seq(...extensions)));
+    subjectKey.export({ type: 'spki', format: 'der' }),
+    ...(extensions.length ? [tlv(extensionsTag, seq(...extensions))] : []));
   const der = seq(tbs, signatureAlgorithm, bitString(sign(null, tbs, signerKey)));
   const certificate = new X509Certificate(der);
   if (!certificate.verify(createPublicKey(signerKey)))

@@ -109,6 +109,14 @@
       "license": "IETF Trust"
     },
     {
+      "id": "x690",
+      "url": "https://www.itu.int/rec/dologin_pub.asp?lang=e&id=T-REC-X.690-202102-I!!PDF-E&type=items",
+      "sha256": "6ac799a2d1ebed36abe39c9eac3586185bfb7db679f801e737189d6fdb1bbd6c",
+      "bytes": 840764,
+      "retrievedAt": "2026-12-25",
+      "scope": "Sections 11.1 and 11.5"
+    },
+    {
       "id": "rfc9881",
       "url": "https://www.rfc-editor.org/rfc/rfc9881.txt",
       "sha256": "20ae3b519bc69e32989fa6e625ab8746453eddf457e20ddbfd79d841a44237a2",

@@ -2,6 +2,38 @@
 
 Each section describes one public snapshot, newest first, and lists what a consumer sees.
 
+## Draft 01 snapshot: compressed status lists with distances beyond the declared window
+
+- More status lists are accepted. A zlib header declares a window size, and a match can have a longer distance. Before, `verifyPqStatusToken`, `verifyPqStatusCwt` and the historical ES256 reader `verifyLegacyStatusToken` accepted or refused such a list depending on the place of the match in the decompressed list. Now the declared window does not limit the distance. A correctly signed list that was `INVALID` for this reason is now read, and the result is that of its entry, such as `GOOD` or `REVOKED`.
+- These lists are still `INVALID`: a distance past the first decompressed byte, a declared window above 32,768 bytes, a preset dictionary, bytes after the stream, and more than 1 MiB of output.
+- The draft now states three readings that do not change: 31 or 32 distance code lengths are refused, length code 284 with the extra bits 31 is the length 258, and a literal and length code that has only the end-of-block symbol is accepted.
+- `pqc-status-list-streams.json` holds the cases.
+
+## Draft 01 snapshot: revoked credentials of a certificate with an unprocessed critical extension
+
+- Before, `verifyPqStatusToken`, `verifyPqStatusCwt` and `verifyPqIdentifierListCwt` with `externalStatusIssuer` gave `UNSUPPORTED` when the document leaf or an intermediate had an unprocessed critical extension, also when the token showed that the credential is revoked. Now they give `REVOKED` if the extension is not on the path of the status signer, `authorize` returns `true`, the entry is revoked, and the token is current and covers `stateTime`. Every other input of this kind still gives `UNSUPPORTED`.
+- For these certificates `authorize` is now called once; before, it was not called. Its `true` confirms the status issuer only and does not accept the credential. The test for `pqc-extensions-leaf-unrecognized-critical` now expects one call; its result does not change.
+- The default mode, an extension on the path of the status signer, and the complete entries do not change. The draft now says that the `UNSUPPORTED` of a complete entry does not mean that the credential is not revoked.
+- `pqc-status-critical-extension.json` holds the cases.
+
+## Draft 01 snapshot: stricter certificates and x5chain, and text that is not UTF-8
+
+- Before, a certificate with a written FALSE in `cA` or `critical` was read as if the field were absent, and the version of a certificate was not checked. Now these forms are refused in the document leaf, an intermediate and the external status leaf: a written FALSE, a certificate with extensions whose version is not written as v3, a version written as v1, and a version that is none of v1, v2 and v3. The complete entries give `INVALID` (`MDOC_PQC_TRUST_PATH`, or `MDOC_STATUS_INVALID` for a status certificate), and a status entry gives `INVALID`. Such a certificate must be issued again.
+- For such a certificate and a revoked credential, a status entry gives `INVALID` where it gave `REVOKED`, and a complete entry gives `MDOC_PQC_TRUST_PATH` or `MDOC_STATUS_INVALID` where it gave `MDOC_STATUS_REVOKED`. The overall result stays `INVALID`. A status result of `INVALID` does not mean that the credential is not revoked.
+- `issueIssuerSigned` and `prepareIssuerSigned` refuse the same certificates: `MDOC_CERTIFICATE_CHAIN` with `certificateChain`, and `MDOC_CERTIFICATE_ENCODING` without it or for the `certificate` in `statusList` and `identifierList`. Before, they accepted them.
+- Before, the v2 entries and `verifyIssuerSigned`, `inspectIssuerSigned`, `verifyIssuerSignedDeferred`, `verifyIssuerSignedForApproval` and `verifyHolderAuthentication` accepted an `x5chain` array of one certificate. Now every entry refuses it with `INVALID` (`MDOC_CERTIFICATE_CHAIN`). The issuing functions never wrote this form.
+- Before, a CBOR text string that is not UTF-8 made `decode` and entries such as `verifyIssuerSigned` throw a `TypeError` with the code `ERR_ENCODING_INVALID_ENCODED_DATA`. Now it is `INVALID` (`CBOR_TEXT`). `evaluateSignedDocument` and `evaluatePresentedSignedDocument` gave `INVALID` with `MDOC_MALFORMED` for it and now give `CBOR_TEXT`.
+- `pqc-certificate-encoding.json` holds the cases. `pqc-issuer-certificate-headers.json` does not change. The `standalone` result of its four `single-array` cases no longer holds: the member `superseded` of the new file gives the earlier and the new result of each, `INVALID` (`MDOC_CERTIFICATE_CHAIN`).
+- The draft now states rules that it left open; no result changes. It says how depth and items are counted in CBOR, that the limit of 32 levels also applies to the JSON of a status token and of a document approval request, and which rules of a device response come before its version. It also says that a status trust point with a `keyUsage` bit that RFC 9881 forbids is `INVALID`, also when issuance wrote it.
+- `pqc-device-response-rules.json`, `pqc-json-depth.json` and `pqc-status-trust-point-usage.json` hold the cases.
+- `classical-deadline.mjs` no longer exports `CLASSICAL_DEADLINES_OPTION`, `CLASSICAL_COVERAGE_OPTION` and `CLASSICAL_LIVE_EXCEPTION_OPTION`. No code read them, and the option names stay the same.
+
+## Draft 01 snapshot: late issuance times and labels in the unprotected header
+
+- Before, `issueIssuerSigned` and `prepareIssuerSigned` threw a `RangeError` without a result code for a `signed`, `validFrom` or `validUntil` after 8640000000000, the last second of a JavaScript `Date`. Now a call that threw it is `INVALID` (`MDOC_TIME`).
+- The draft now states that the unprotected header of `issuerAuth` has no label other than `x5chain`, and that another label is `INVALID` (`COSE_HEADERS`). This result does not change.
+- `pqc-comparison-sides.json` holds inputs above and below a value that a rule requires exactly: labels in the unprotected header, CBOR tags, key types and curves, tags in `basicConstraints`, the length of a session transcript, and simple values and nested arrays in a device response. It also holds CA certificates in which another extension cannot be read.
+
 ## Draft 01 snapshot: status reference checks and refused inputs
 
 - Before, `issueIssuerSigned` and `prepareIssuerSigned` accepted a `certificate` in `statusList` or `identifierList` with malformed extensions; now they refuse it with `INVALID` (`MDOC_CERTIFICATE_ENCODING`). Verification already refused such a trust point.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createPublicKey, verify, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { evaluateSignedDocument, inspectIssuerSigned, verifyDocumentSignature, verifyIssuerSigned,
-  verifySigningCredential } from './base.mjs';
+  verifyIssuerSignedForApproval, verifySigningCredential } from './base.mjs';
 import { evaluatePresentedSignedDocument, verifyHolderAuthentication } from './holder-auth.mjs';
 import { decode, encode, get } from './cbor.mjs';
 import { validationFailure } from './errors.mjs';
@@ -11,6 +11,16 @@ import { verifyPqStatusToken } from './pq-status-token.mjs';
 
 const load = name => JSON.parse(readFileSync(new URL('../vectors/' + name, import.meta.url)));
 const { base, trust, certificates, cases } = load('pqc-issuer-certificate-headers.json');
+// The results of these cases that a later rule changed. Each names the earlier result, so that a wrong entry fails.
+const { superseded } = load('pqc-certificate-encoding.json');
+function current(entry, member) {
+  const [change, ...more] = superseded.filter(value => value.vector === 'vectors/pqc-issuer-certificate-headers.json' && value.id === entry.id && value.member === member);
+  assert.equal(more.length, 0);
+  if (!change) return entry[member];
+  assert.deepEqual(entry[member], change.earlier);
+  assert.notDeepEqual(change.result, change.earlier);
+  return change.result;
+}
 const bytes = hex => Buffer.from(hex, 'hex');
 const find = id => cases.find(entry => entry.id === 'pqc-certificate-headers-' + id);
 function outcome(run) {
@@ -59,7 +69,11 @@ for (const entry of cases) test('PQ issuer certificate headers: ' + entry.id, ()
     assert.deepEqual({ overall, ...(reason ? { reason } : {}) }, entry.expected);
     assert.equal(authorizations, entry.expected.overall === 'VALID' ? 1 : 0);
   }
-  for (const actual of standalone(credential, entry.certificate)) assert.deepEqual(actual, entry.standalone);
+  for (const actual of standalone(credential, entry.certificate)) assert.deepEqual(actual, current(entry, 'standalone'));
+});
+test('every superseded result names a case of this file', () => {
+  assert.deepEqual(superseded.map(({ vector, id, member }) => [vector, id, member]), ['unprotected', 'protected', 'before-critical', 'before-thumbprint']
+    .map(name => ['vectors/pqc-issuer-certificate-headers.json', find('single-array-' + name)?.id, 'standalone']));
 });
 
 // The header structure is checked before the signature, so these inputs need no new signature.
@@ -79,25 +93,50 @@ test('malformed x5t values are invalid for every algorithm', () => {
       assert.deepEqual(actual, expected);
 });
 
-test('empty and oversized x5chain arrays are invalid in the standalone entries', () => {
-  const certificate = bytes(certificates.direct);
+test('empty and oversized x5chain arrays are invalid in the standalone and complete entries', () => {
+  const certificate = bytes(certificates.direct), signed = find('single-byte-string'), reached = [];
+  const options = { certificate, issuerKey: new X509Certificate(certificate).publicKey, trustAnchorCertificate: bytes(certificates.root), profileID: base.profileID,
+    documentKeyMode: base.documentKeyMode, stateTime: base.stateTime, knowledgeTime: base.knowledgeTime, statusEvidence: base.statusEvidence,
+    authorizeIssuer: () => { reached.push('issuer'); return { overall: 'VALID' }; }, resolveStatus: () => { reached.push('status'); return { overall: 'VALID', status: 'GOOD' }; } };
+  for (const x5chain of [[], Array(9).fill(certificate)]) {
+    const credential = withHeaders((_, unprotected) => unprotected.set(33, x5chain));
+    for (const { overall, reason } of [evaluateSignedDocument(bytes(base.document), bytes(signed.signature), credential, options),
+      evaluatePresentedSignedDocument(bytes(base.document), bytes(signed.signature), credential, bytes(base.deviceSigned), bytes(base.transcript), options)])
+      assert.deepEqual({ overall, reason }, { overall: 'INVALID', reason: 'MDOC_CERTIFICATE_CHAIN' });
+  }
+  assert.deepEqual(reached, []);
   for (const x5chain of [[], Array(9).fill(certificate)])
     for (const actual of standalone(withHeaders((_, unprotected) => unprotected.set(33, x5chain)), 'direct'))
       assert.deepEqual(actual, { overall: 'INVALID', reason: 'MDOC_CERTIFICATE_CHAIN' });
 });
 
-test('an array of one certificate remains accepted for a historical v2 credential', () => {
+test('an array of one certificate is refused before the holder approval, and after a repeated x5chain', () => {
+  const certificate = bytes(certificates.direct), issuerKey = new X509Certificate(certificate).publicKey;
+  const approval = change => outcome(() => {
+    const { overall, reason } = verifyIssuerSignedForApproval(withHeaders(change), { issuerKey, certificate, at: base.stateTime });
+    assert.deepEqual({ overall, reason }, { overall: 'INDETERMINATE', reason: 'MDOC_HOLDER_APPROVAL_PENDING' });
+  });
+  assert.deepEqual(approval(() => {}), { outcome: 'RETURNED' });
+  assert.deepEqual(approval((_, unprotected) => unprotected.set(33, [certificate])), { overall: 'INVALID', reason: 'MDOC_CERTIFICATE_CHAIN' });
+  for (const actual of standalone(withHeaders(headers => headers.set(33, [certificate])), 'direct'))
+    assert.deepEqual(actual, { overall: 'INVALID', reason: 'MDOC_CERTIFICATE_LOCATION' });
+});
+
+test('an array of one certificate is refused for a historical v2 credential', () => {
   const source = load('base.json').cases.find(entry => entry.id === load('legacy-classical-selection.json').documentSource.id);
   const certificate = bytes(source.certificate), issuerKey = new X509Certificate(certificate).publicKey;
   const value = decode(bytes(source.credential)), unprotected = get(value, 'issuerAuth')[1];
   // The unprotected header is outside the issuer signature, so the saved signature still verifies.
   assert.deepEqual(unprotected.get(33), certificate);
-  unprotected.set(33, [certificate]);
-  const credential = encode(value);
-  verifyIssuerSigned(credential, { certificate, issuerKey, at: source.stateTime });
-  const result = verifySigningCredential(credential, { certificate, issuerKey, profileID: source.profileID,
+  const complete = credential => verifySigningCredential(credential, { certificate, issuerKey, profileID: source.profileID,
     documentKeyMode: source.documentKeyMode, allowLegacyClassical: true, stateTime: source.stateTime,
     knowledgeTime: source.knowledgeTime, statusEvidence: source.statusEvidence,
     authorizeIssuer: () => ({ overall: 'VALID' }), resolveStatus: () => ({ status: 'GOOD', overall: 'VALID' }) });
-  assert.equal(result.overall, 'VALID');
+  assert.equal(complete(encode(value)).overall, 'VALID');
+  unprotected.set(33, [certificate]);
+  const credential = encode(value);
+  for (const run of [() => complete(credential),
+    () => verifyIssuerSigned(credential, { certificate, issuerKey, at: source.stateTime }),
+    () => inspectIssuerSigned(credential, { certificate, issuerKey })])
+    assert.deepEqual(outcome(run), { overall: 'INVALID', reason: 'MDOC_CERTIFICATE_CHAIN' });
 });

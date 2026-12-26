@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { createHash, createPublicKey, generateKeyPairSync, sign, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { deflateSync, inflateSync } from 'node:zlib';
-import { SIGNING_NAMESPACE, verifyIssuerSignedDeferred, verifySigningCredential, verifySignedDocument } from './base.mjs';
+import { inspectIssuerSigned, SIGNING_NAMESPACE, verifyIssuerSigned, verifyIssuerSignedDeferred, verifyIssuerSignedForApproval, verifySigningCredential,
+  verifySignedDocument } from './base.mjs';
 import { coseKey, decode, embedded, encode, get, unembed } from './cbor.mjs';
 import { validationFailure } from './errors.mjs';
+import { verifyHolderAuthentication } from './holder-auth.mjs';
 import { verifyLegacyStatusToken } from './legacy-status-token.mjs';
 
 // The component still verifies historical v2 evidence. These tests sign such evidence with P-256 keys that are
@@ -36,6 +38,49 @@ const { validFromDate, validToDate } = new X509Certificate(certificate);
 const starts = validFromDate.getTime() / 1000, ends = validToDate.getTime() / 1000;
 const es256 = (input, key = issuer) => sign('sha256', input, { key: key.privateKey, dsaEncoding: 'ieee-p1363' });
 
+// These tests use the saved evidence alone.
+const saved = { certificate: bytes(base.certificate), issuerKey: new X509Certificate(bytes(base.certificate)).publicKey, at: stateTime };
+test('v2 holder proof: ES256 is refused unless the caller selects it', () => {
+  const holder = changes => verifyHolderAuthentication(bytes(base.deviceSigned), bytes(base.credential), { ...saved,
+    sessionTranscript: bytes(base.sessionTranscript), profileID: base.profileID, classicalDeadlines: { 'ecdsa-p256': stateTime + 1 }, ...changes });
+  assert(holder({ allowLegacyClassical: true }).holderProof);
+  for (const changes of [{}, { allowLegacyClassical: undefined }, { allowLegacyClassical: false }])
+    assert.throws(() => holder(changes), { code: 'MDOC_HOLDER_PROFILE_UNSUPPORTED', overall: 'UNSUPPORTED' });
+});
+test('v2 deferred issuer facts: an x5chain array of one certificate is refused', () => {
+  const value = decode(bytes(base.credential)), unprotected = get(value, 'issuerAuth')[1];
+  assert.equal(verifyIssuerSignedDeferred(encode(value), saved).overall, 'INDETERMINATE');
+  assert.deepEqual(unprotected.get(33), saved.certificate);
+  unprotected.set(33, [saved.certificate]);
+  assert.throws(() => verifyIssuerSignedDeferred(encode(value), saved), { code: 'MDOC_CERTIFICATE_CHAIN', overall: 'INVALID' });
+});
+test('v2 deferred issuer facts: the result stays open, and a partial credential is refused', () => {
+  const { overall, reason } = verifyIssuerSignedDeferred(bytes(base.credential), saved);
+  assert.deepEqual({ overall, reason }, { overall: 'INDETERMINATE', reason: 'MDOC_CLASSICAL_S2_PENDING' });
+  const value = decode(bytes(base.credential));
+  get(value, 'nameSpaces').get(SIGNING_NAMESPACE).pop();
+  assert.throws(() => verifyIssuerSignedDeferred(encode(value), saved), { code: 'MDOC_INCOMPLETE_ISSUANCE', overall: 'INVALID' });
+});
+test('v2 callbacks: the issuer policy receives the status algorithm, and the status policy its purpose', () => {
+  const { knowledgeTime, deadline } = cases.find(entry => entry.id === 'before-deadline'), received = [];
+  const result = verifySignedDocument(bytes(base.document), bytes(base.signature), bytes(base.credential), { ...saved, at: undefined, profileID: base.profileID,
+    documentKeyMode: base.documentKeyMode, allowLegacyClassical: true, historicalS2: 'DEFERRED_V2', stateTime, knowledgeTime,
+    classicalDeadlines: { 'ecdsa-p256': deadline }, statusEvidence: base.statusEvidence,
+    authorizeIssuer: facts => { received.push(facts.purpose, facts.statusAlgorithm); return { overall: 'VALID' }; },
+    authorizeStatusIssuer: facts => { received.push(facts.purpose); return { overall: 'VALID' }; } });
+  assert.equal(result.overall, 'INDETERMINATE');
+  assert.equal(result.reason, 'MDOC_CLASSICAL_S2_PENDING');
+  assert.deepEqual(received, ['DOCUMENT_SIGN', 'ES256', 'STATUS_SIGN']);
+});
+// The type of the key is judged before the issuer signature, so nothing is signed for these certificates.
+for (const [type, options] of [['dsa', { modulusLength: 2048, divisorLength: 256 }], ['x25519'], ['x448'], ['dh', { group: 'modp14' }]])
+  test('v2 issuer key: ' + type + ' is a classical type that the component does not support', () => {
+    const { publicKey } = generateKeyPairSync(type, options), pinned = { certificate: certificateFor(publicKey), issuerKey: publicKey, at: stateTime };
+    assert.equal(publicKey.asymmetricKeyType, type);
+    for (const read of [inspectIssuerSigned, verifyIssuerSigned, verifyIssuerSignedDeferred, verifyIssuerSignedForApproval])
+      assert.throws(() => read(bytes(base.credential), pinned), { code: 'MDOC_ISSUER_KEY_UNSUPPORTED', overall: 'UNSUPPORTED' });
+  });
+
 const uri = 'https://historical.example/status/1', part = value => Buffer.from(value).toString('base64url');
 const list = { bits: 1, lst: part(deflateSync(Buffer.alloc(4))) };
 function token({ claims = {}, header = { alg: 'ES256', typ: 'statuslist+jwt' }, key, mark = '' } = {}) {
@@ -51,6 +96,33 @@ const refuses = (name, changes) => test('v2 status refusal: ' + name, () => {
   assert.equal(status(changes), 'INVALID');
 });
 const withClaims = claims => ({ evidence: token({ claims }) });
+test('v2 status: the results for a listed, an unlisted and a missing entry', () => {
+  const read = evidence => {
+    const { verifiedSignature, tokenTimes, ...result } = verifyLegacyStatusToken({ evidence, reference: { uri, idx: 0 }, certificate, stateTime, knowledgeTime: stateTime + 10 });
+    assert.equal(verifiedSignature?.algorithm, evidence && 'ecdsa-p256');
+    return result;
+  };
+  assert.deepEqual(read(token()), { status: 'GOOD', overall: 'VALID', algorithm: 'ES256' });
+  assert.deepEqual(read(token({ claims: { status_list: { bits: 1, lst: part(deflateSync(Buffer.from([1]))) } } })), { status: 'REVOKED', overall: 'INVALID', algorithm: 'ES256' });
+  assert.deepEqual(read(undefined), { status: 'MISSING', overall: 'INDETERMINATE' });
+});
+// The first two streams declare a window of 256 octets and have a match at distance 257. Only the place of the match differs.
+// The last two are the same stream without and with one more octet after it.
+for (const name of ['window-256-after-16384', 'window-256-after-16385', 'first-octet', 'trailing-octet']) test('v2 status: the list stream ' + name, () => {
+  const { cases } = JSON.parse(readFileSync(new URL('../vectors/pqc-status-list-streams.json', import.meta.url)));
+  const { evidence, entries } = cases.find(entry => entry.id === 'pqc-status-list-streams-' + name);
+  const signed = withClaims({ status_list: JSON.parse(Buffer.from(evidence.split('.')[1], 'base64url')).status_list });
+  for (const [idx, expected] of entries) assert.equal(status({ ...signed, reference: { uri, idx } }), expected, 'index ' + idx);
+});
+// The claims have depth 0. The innermost value is at the depth that is given.
+for (const [name, inner] of [['a number', 0], ['an empty array', []]]) {
+  const extra = depth => Array.from({ length: depth - 1 }).reduce(value => [value], inner);
+  accepts('a claim with ' + name + ' at depth 31', withClaims({ extra: extra(31) }));
+  refuses('a claim with ' + name + ' at depth 32', withClaims({ extra: extra(32) }));
+}
+
+for (const bits of [0, -1, 0.5, '1', true, 2]) refuses('bits ' + JSON.stringify(bits), withClaims({ status_list: { ...list, bits } }));
+refuses('no list URI, and a token without iss and sub', { reference: { idx: 0 }, ...withClaims({ iss: undefined, sub: undefined }) });
 
 accepts('a token of one MiB', withClaims({ other: 'x'.repeat(700_000) }));
 refuses('a token above 2 MiB', withClaims({ other: 'x'.repeat(1_600_000) }));

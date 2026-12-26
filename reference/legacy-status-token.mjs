@@ -53,7 +53,7 @@ export function verifyLegacyStatusToken({ evidence, reference, certificate, stat
     insist(record(claims.status_list) && Object.keys(claims.status_list).length === 2 &&
       claims.status_list.bits === 1);
     const compressed = base64url(claims.status_list.lst);
-    const inflated = inflateSync(compressed, { maxOutputLength: MAX_LIST_BYTES, info: true });
+    const inflated = inflateSync(compressed, { maxOutputLength: MAX_LIST_BYTES, windowBits: 15, info: true });
     insist(inflated.engine.bytesWritten === compressed.length);
     const list = inflated.buffer;
     insist(reference.idx < list.length * 8);

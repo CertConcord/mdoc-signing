@@ -10,6 +10,12 @@ import { isDeepStrictEqual } from 'node:util';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const registry = new Map([
   ['build-pqc-ca-key-role.mjs', ['pqc-ca-key-role.json']],
+  ['build-pqc-certificate-encoding.mjs', ['pqc-certificate-encoding.json']],
+  ['build-pqc-device-response-rules.mjs', ['pqc-device-response-rules.json']],
+  ['build-pqc-json-depth.mjs', ['pqc-json-depth.json']],
+  ['build-pqc-status-trust-point-usage.mjs', ['pqc-status-trust-point-usage.json']],
+  ['build-pqc-status-critical-extension.mjs', ['pqc-status-critical-extension.json']],
+  ['build-pqc-status-list-streams.mjs', ['pqc-status-list-streams.json']],
   ['build-pqc-certificate-extensions.mjs', ['pqc-certificate-extensions.json']],
   ['build-pqc-certificate-form.mjs', ['pqc-certificate-form.json']],
   ['build-pqc-certificate-key-usage.mjs', ['pqc-certificate-key-usage.json']],
@@ -59,6 +65,7 @@ const registry = new Map([
   ['build-pqc-credential-conditions.mjs', ['pqc-credential-conditions.json']],
   ['build-pqc-status-boundaries.mjs', ['pqc-status-boundaries.json']],
   ['build-pqc-credential-boundaries.mjs', ['pqc-credential-boundaries.json']],
+  ['build-pqc-comparison-sides.mjs', ['pqc-comparison-sides.json']],
   ['build-pqc-shared-intermediate-status.mjs',
     ['pqc-shared-intermediate-status.json', 'pqc-status-authority-times.json']],
   ['build-pqc-status-binding.mjs', ['pqc-status-binding.json']],
@@ -87,6 +94,12 @@ assert.equal(new Set(outputs).size, outputs.length, 'unique PQ vector outputs');
 const catalog = JSON.parse(readFileSync(join(root, 'cases.json'), 'utf8')).cases;
 const replay = new Map([
   ['build-pqc-ca-key-role.mjs', 'pqc-ca-key-role.test.mjs'],
+  ['build-pqc-certificate-encoding.mjs', 'pqc-certificate-encoding.test.mjs'],
+  ['build-pqc-device-response-rules.mjs', 'pqc-device-response-rules.test.mjs'],
+  ['build-pqc-json-depth.mjs', 'pqc-json-depth.test.mjs'],
+  ['build-pqc-status-trust-point-usage.mjs', 'pqc-status-trust-point-usage.test.mjs'],
+  ['build-pqc-status-critical-extension.mjs', 'pqc-status-critical-extension.test.mjs'],
+  ['build-pqc-status-list-streams.mjs', 'pqc-status-list-streams.test.mjs'],
   ['build-pqc-certificate-extensions.mjs', 'pqc-certificate-extensions.test.mjs'],
   ['build-pqc-certificate-form.mjs', 'pqc-certificate-extensions.test.mjs'],
   ['build-pqc-certificate-key-usage.mjs', 'pqc-certificate-extensions.test.mjs'],
@@ -135,6 +148,7 @@ const replay = new Map([
   ['build-pqc-credential-conditions.mjs', 'pqc-credential-conditions.test.mjs'],
   ['build-pqc-status-boundaries.mjs', 'pqc-status-boundaries.test.mjs'],
   ['build-pqc-credential-boundaries.mjs', 'pqc-credential-boundaries.test.mjs'],
+  ['build-pqc-comparison-sides.mjs', 'pqc-comparison-sides.test.mjs'],
   ['build-pqc-shared-intermediate-status.mjs', 'pqc-shared-intermediate-status.test.mjs'],
   ['build-pqc-status-binding.mjs', 'pqc-status-binding.test.mjs'],
   ['build-pqc-status-history.mjs', 'pqc-profile.test.mjs'],

@@ -37,7 +37,12 @@ function issuerEntries(value, code) {
   requireThat(plain, code);
   return Object.entries(value);
 }
-const stamp = value => new Tag(0, new Date(value * 1000).toISOString().replace('.000Z', 'Z'));
+// The last second that a Date can hold.
+const LAST_SECOND = 8640000000000;
+function stamp(value) {
+  requireThat(value <= LAST_SECOND, 'MDOC_TIME');
+  return new Tag(0, new Date(value * 1000).toISOString().replace('.000Z', 'Z'));
+}
 // Finite key/suite incompatibility table, not an implementation of the COSE registry.
 const knownIssuerAlgorithms = new Set([-7, -35, -36, -8, -19, -53, -48, -49, -50, -51, -52]);
 const issuerAlgorithm = key => ({ ec: p256(key) ? -7 : undefined, 'ml-dsa-65': -49, 'ml-dsa-87': -50 })[key?.asymmetricKeyType];
@@ -204,7 +209,7 @@ function verifyPqcCertificatePath(chain, trustAnchorCertificate, at, keyType) {
   const certificates = requirePathBelow(chain, root, at, keyType);
   return { trustAnchorCertificate: ownedBytes(root.raw), path: certificates.map(value => ownedBytes(value.raw)) };
 }
-function issuerAuth(value, allowSingleCertificateArray) {
+function issuerAuth(value) {
   requireThat(Array.isArray(value) && value.length === 4 && Buffer.isBuffer(value[0]) && value[1] instanceof Map && Buffer.isBuffer(value[2]) && Buffer.isBuffer(value[3]), 'MDOC_ISSUER_AUTH');
   const headers = value[0].length ? decode(value[0]) : new Map(), unprotected = value[1];
   requireThat(headers instanceof Map, 'COSE_HEADERS');
@@ -218,9 +223,9 @@ function issuerAuth(value, allowSingleCertificateArray) {
   requireThat(!(headers.has(33) && unprotected.has(33)), 'MDOC_CERTIFICATE_LOCATION');
   const chain = headers.get(33) ?? unprotected.get(33);
   const certificates = Array.isArray(chain) ? chain : [chain];
-  requireThat(certificates.length >= 1 && certificates.length <= 8 && certificates.every(item => Buffer.isBuffer(item) && item.length > 0) &&
-    // RFC 9360 section 2: COSE_X509 = bstr / [ 2*certs: bstr ].
-    (allowSingleCertificateArray || !Array.isArray(chain) || chain.length > 1), 'MDOC_CERTIFICATE_CHAIN');
+  requireThat(certificates.length <= 8 && certificates.every(item => Buffer.isBuffer(item) && item.length > 0) &&
+    // RFC 9360 section 2: COSE_X509 = bstr / [ 2*certs: bstr ]. An array also cannot be empty.
+    (!Array.isArray(chain) || chain.length > 1), 'MDOC_CERTIFICATE_CHAIN');
   let unselectedThumbprint = false;
   if (headers.has(34)) {
     const thumbprint = headers.get(34);
@@ -241,8 +246,8 @@ function selectedIssuerCredential(credential, boundedStructured = false) {
   return boundedStructured ? nativeUint8Copy(encodeBounded(credential)) : encode(credential);
 }
 
-function issuerSignedFacts(credential, { issuerKey, certificate, docType = SIGNING_DOCTYPE, allowPartial = false,
-  allowSingleCertificateArray = true }, at, selectedBytes, admitApprovalGrant = false, unsigned = false) {
+function issuerSignedFacts(credential, { issuerKey, certificate, docType = SIGNING_DOCTYPE, allowPartial = false }, at,
+  selectedBytes, admitApprovalGrant = false, unsigned = false) {
   const bytes = selectedBytes ?? selectedIssuerCredential(credential);
   const is = decode(bytes);
   fields(is, ['nameSpaces', 'issuerAuth']);
@@ -252,7 +257,7 @@ function issuerSignedFacts(credential, { issuerKey, certificate, docType = SIGNI
   const selectedAlgorithm = issuerAlgorithm(ds.publicKey);
   requireThat(selectedAlgorithm && selectedAlgorithm === issuerAlgorithm(issuerKey) && same(spki(ds.publicKey), spki(issuerKey)), 'MDOC_ISSUER_KEY');
   if (at !== undefined) requireThat(ds.notBefore <= at && at < ds.notAfter, 'MDOC_CERTIFICATE_VALIDITY');
-  const auth = issuerAuth(get(is, 'issuerAuth'), allowSingleCertificateArray);
+  const auth = issuerAuth(get(is, 'issuerAuth'));
   requireThat(same(auth.certificates[0], ds.certificate.raw), 'MDOC_ISSUER_PIN');
   const algorithm = auth.headers.get(1);
   requireThat(!knownIssuerAlgorithms.has(algorithm) || algorithm === selectedAlgorithm, 'MDOC_ISSUER_ALGORITHM_MISMATCH');
@@ -607,9 +612,8 @@ function verifySigningCredentialInternal(credential, options = {}, deferMissingS
   const retainedStatusEvidence = statusEvidence === undefined ? undefined : copy(statusEvidence);
   // The ES256 issuerAuth deadline is judged once below, after the selected profile admits v2.
   const pqProfile = selectPqProfile(profileID);
-  // Only a post-quantum profile refuses an x5chain array of one certificate; as a shape error it precedes every UNSUPPORTED result.
-  const validated = issuerSignedAt(credential, { issuerKey, certificate, docType, allowPartial: false,
-    allowSingleCertificateArray: pqProfile === undefined }, stateTime, selectedBytes, admitApprovalGrant);
+  const validated = issuerSignedAt(credential, { issuerKey, certificate, docType, allowPartial: false },
+    stateTime, selectedBytes, admitApprovalGrant);
   requireThat(validated.certificateBound, 'MDOC_CERTIFICATE_BINDING_REQUIRED');
   // Only the caller selects the MSO reference and its mechanism, and only for a post-quantum profile.
   const msoMechanism = pqProfile ? MSO_MECHANISMS.get(statusReference) : undefined;

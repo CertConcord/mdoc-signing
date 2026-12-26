@@ -121,7 +121,7 @@ test('a direct external status call checks the document leaf before list authori
       documentIssuer: trust.issuer, certificate: statusCertificate, trustAnchorCertificate: root,
       sharedIntermediateCertificate: certificateChain[1], authorize: () => { authorizations++; return true; } } });
     assert.equal(actual.status, status);
-    assert.equal(authorizations, status === 'GOOD' ? 1 : 0);
+    assert.equal(authorizations, status === 'INVALID' ? 0 : 1);
   }
 });
 
@@ -149,10 +149,10 @@ const leafPath = (...extensions) => [certificate(extensions)];
 const caPath = (...extensions) => [certificate([ee, signing]), certificate(extensions)];
 
 test('leaf roles use the encoded basicConstraints and keyUsage bits', () => {
-  for (const path of [[certificate()], leafPath(ee), leafPath(signing), leafPath(ee, signing), leafPath(ee, usage(6, 0xc0)),
-    leafPath(constraints([1, 1, 0]))]) assert.equal(certificateRolesHold(path), true);
+  for (const path of [[certificate()], leafPath(ee), leafPath(signing), leafPath(ee, signing), leafPath(ee, usage(6, 0xc0))]) assert.equal(certificateRolesHold(path), true);
   for (const path of [leafPath(ca, signing), leafPath(ee, certSign), leafPath(constraints(length(0)), signing),
     leafPath(ee, ee), leafPath(ee, ca), leafPath(extension('551d13', [5, 0])), leafPath(constraints([1, 1, 1])),
+    leafPath(constraints([1, 1, 0])),
     leafPath(constraints(TRUE, [2, 1, 0x80])), leafPath(usage(0)), leafPath(usage(7, 0x81)), leafPath(usage(8, 0x80)),
     leafPath(extension('883701', [5, 0]), extension('883701', [5, 0], [])),
     leafPath(extension('551d13', [0x30, 0x81, 0])), leafPath(extension('551d13', [0x30, 1]))])
@@ -164,6 +164,15 @@ test('CA roles require cA and, when present, keyCertSign', () => {
   assert.equal(certificateRolesHold(caPath(ca)), true);
   for (const extensions of [[certSign], [ee, certSign], [ca, signing], [ca, usage(1, 2)]])
     assert.equal(certificateRolesHold(caPath(...extensions)), false);
+});
+
+test('a written BOOLEAN is TRUE with the one octet ff', () => {
+  assert.equal(certificateRolesHold(caPath(constraints(TRUE), certSign)), true);
+  assert.equal(hasUnsupportedCriticalExtension(leafPath(extension('883701', [5, 0], TRUE))), true);
+  for (const value of [[1, 1, 0], [1, 1, 1], [1, 1, 0xfe], [1, 0], [1, 2, 0xff, 0xff]]) {
+    assert.equal(certificateRolesHold(caPath(constraints(value), certSign)), false);
+    assert.throws(() => hasUnsupportedCriticalExtension(leafPath(extension('883701', [5, 0], value))));
+  }
 });
 
 test('ML-DSA keyUsage excludes encipherment and agreement bits, and keyCertSign without cA', () => {
@@ -206,8 +215,8 @@ test('only processed critical extensions are supported for each role', () => {
   for (const id of ['551d1e', '551d24', '551d36', '551d20', '551d11', '551d1f']) {
     for (const path of [leafPath, caPath]) {
       assert.equal(hasUnsupportedCriticalExtension(path(ca, extension(id, [5, 0]))), true);
-      for (const absent of [[], [1, 1, 0]])
-        assert.equal(hasUnsupportedCriticalExtension(path(ca, extension(id, [5, 0], absent))), false);
+      assert.equal(hasUnsupportedCriticalExtension(path(ca, extension(id, [5, 0], []))), false);
+      assert.throws(() => hasUnsupportedCriticalExtension(path(ca, extension(id, [5, 0], [1, 1, 0]))));
     }
   }
 });
@@ -225,7 +234,9 @@ test('the extensions are read only from their place in the certificate', () => {
   const holds = (...fields) => certificateRolesHold([tlv(0x30, tlv(0x30, ...fields), algorithm, tlv(3, [0, 0]))]);
   for (const tail of [[], [field], [...unique, field], [unique[0], field], [unique[1], field], unique])
     assert.equal(holds(...start, publicKey, ...tail), true);
-  assert.equal(holds(...start.slice(1), publicKey, field), true);
+  // Only a certificate without extensions can omit its version.
+  assert.equal(holds(...start.slice(1), publicKey), true);
+  assert.equal(holds(...start.slice(1), publicKey, field), false);
   for (const tail of [
     [field, field], [field, unique[0]], [unique[1], unique[0], field], [unique[0], unique[0], field],
     [tlv(0xa1, tlv(3, [0, 1])), field], [field, tlv(0xa4, list)], [tlv(0xa4, list)], [tlv(0x83, list)], [tlv(5)],
@@ -288,4 +299,15 @@ test('issuance refuses a certificate with malformed extensions, with and without
   // Without a chain, issuance leaves the use that the extensions permit to the verifier.
   assert.equal(issue(leafWith([ee, usage(1, 2)])), 'ISSUED');
   assert.equal(issue(leafWith([ee, signing, critical])), 'ISSUED');
+});
+
+test('one octet after the signature of a certificate is refused by the reader and by the entries before it', () => {
+  const entry = vectors.cases.find(({ expected }) => expected.overall === 'VALID'), der = bytes(entry.certificate);
+  assert.equal(der[1], 0x82);
+  assert.equal(certificateRolesHold([der]), true);
+  const longer = Buffer.concat([der, Buffer.from([5])]);
+  longer.writeUInt16BE(der.readUInt16BE(2) + 1, 2);
+  assert.equal(certificateRolesHold([longer]), false);
+  assert.throws(() => verifyIssuerSigned(bytes(entry.credential), { certificate: longer, issuerKey: new X509Certificate(der).publicKey, at: base.stateTime }),
+    { overall: 'INVALID', code: /^MDOC_CERTIFICATE/ });
 });

@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { evaluateSignedDocument, HOLDER_APPROVAL_ELEMENT, HOLDER_APPROVAL_NAMESPACE, verifySignedDocument,
-  verifySigningCredential } from './base.mjs';
+import { evaluateSignedDocument, HOLDER_APPROVAL_ELEMENT, HOLDER_APPROVAL_NAMESPACE, SIGNING_NAMESPACE, verifyIssuerSignedForApproval, verifySignedDocument,
+  verifySignedDocumentForApproval, verifySigningCredential } from './base.mjs';
 import { evaluatePresentedSignedDocument, prepareHolderAuthentication, verifyHolderAuthentication,
   verifyPresentedSignedDocument } from './holder-auth.mjs';
-import { decode, get, unembed } from './cbor.mjs';
+import { decode, encode, get, unembed } from './cbor.mjs';
 import { verifyPqStatusToken } from './pq-status-token.mjs';
 
 const { trust, base, documents, credentials, cases } = JSON.parse(readFileSync(
@@ -48,6 +48,21 @@ test('the approved value is the SHA-512 of the verified document signature input
     assert.deepEqual([...names.get(HOLDER_APPROVAL_NAMESPACE)],
       [[HOLDER_APPROVAL_ELEMENT, createHash('sha512').update(result.documentSignature.tbs).digest()]]);
   }
+});
+
+test('the entries that admit a grant leave the result open', () => {
+  const entry = find('approved'), pending = { overall: 'INDETERMINATE', reason: 'MDOC_HOLDER_APPROVAL_PENDING' }, pinned = { certificate, issuerKey, at: base.stateTime };
+  const credential = bytes(credentials[entry.credential]);
+  assert.deepEqual(short(verifyIssuerSignedForApproval(credential, pinned)), pending);
+  assert.deepEqual(short(verifySignedDocumentForApproval(...signed(entry), optionsOf(entry))), pending);
+  const partial = decode(credential);
+  get(partial, 'nameSpaces').get(SIGNING_NAMESPACE).pop();
+  assert.throws(() => verifyIssuerSignedForApproval(encode(partial), pinned), { code: 'MDOC_INCOMPLETE_ISSUANCE', overall: 'INVALID' });
+});
+
+test('an option that throws when it is read gives a named result', () => {
+  const options = { get requiredProtectedHeaders() { throw new Error('The caller has no headers'); } };
+  assert.deepEqual(evaluatePresentedSignedDocument(...presented(find('approved')), options), { overall: 'INVALID', reason: 'MDOC_MALFORMED' });
 });
 
 test('every entry without the holder proof refuses the option', () => {

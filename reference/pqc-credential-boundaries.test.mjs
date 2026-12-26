@@ -91,7 +91,7 @@ test('PQ boundary: issuance reads a certificate of 17 MiB and then refuses the s
   assert.deepEqual(outcome(prepare({ statusList: { uri: 'https://status.example/1', idx: 0, certificate } })), { overall: 'INVALID', reason: 'CBOR_SIZE' });
 });
 
-// The bytes a161ff00 are a CBOR map with a text key that is not UTF-8. The reader stops with an error of the platform.
+// The bytes a161ff00 are a CBOR map with a text key that is not UTF-8.
 test('PQ boundary: missing status is reported when the document signature or the holder proof cannot be read', () => {
   const entry = find('presentation-doc-type-other'), broken = bytes('a161ff00');
   const present = (signature, deviceSigned) => outcome(() => verifyPresentedSignedDocument(document, signature, bytes(entry.credential), deviceSigned,

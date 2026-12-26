@@ -90,6 +90,13 @@
     "vectors/pqc-holder-preparation.json": "440fded9c6f51648cca07336bbd562cddf2818433f99997ff141a81db6e28b82",
     "vectors/pqc-device-response.json": "d9e1effb61808d65923c5f16da5a69c61949ad1a912d6dd0ff7696ea537ac7df",
     "vectors/pqc-openid4vp-transaction.json": "73dc4505354cbf647414cb6f38a7e481c971b96e71989dfbe23c2a52db0b2206",
-    "vectors/pqc-openid4vp-flow.json": "cc51314df690c21c2488e53dbb651c0f34b61f3c3d5301930cb5840fea2abc60"
+    "vectors/pqc-openid4vp-flow.json": "cc51314df690c21c2488e53dbb651c0f34b61f3c3d5301930cb5840fea2abc60",
+    "vectors/pqc-comparison-sides.json": "71a5fe19341fb4f5fa7948ee501f20d0a64b2dbf8325c705bbf232d1d33538bc",
+    "vectors/pqc-certificate-encoding.json": "2861a96482b3eb17d42989ebc3c7d1a8f14e6418fb802f22790e5bc7f3a295c1",
+    "vectors/pqc-device-response-rules.json": "106a9883975ca2a1a0229252e25d72646721b95b9baa110482c1804d2ef4210e",
+    "vectors/pqc-json-depth.json": "60b298171c9f7ea76ecc489e058acff8a25faa6bfb84aa02a9f70b2cb98d623d",
+    "vectors/pqc-status-trust-point-usage.json": "b4996881ebac022b1f5c4d485fafd57aebbf056c707ab82e56cd466341b26c2e",
+    "vectors/pqc-status-critical-extension.json": "67538376a7735097ed6e6dbfe5a35a555bc39847c756c8747b64861eb884c5b6",
+    "vectors/pqc-status-list-streams.json": "0a6b9270f4b2ad000e9f4e424842eea9542a981eacd168e91fecfe58c03ece1b"
   }
 }

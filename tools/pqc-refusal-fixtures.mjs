@@ -25,7 +25,7 @@ export const names = { root: 'Refusal root CA', upper: 'Refusal intermediate CA'
   leaf: 'Refusal document signer', status: 'Refusal list signer', other: 'Refusal other CA' };
 // extendedKeyUsage with the document-signing and the status-signing purpose.
 const bothUsages = Buffer.from('301f0603551d250101ff04153013060728818c5d05010206082b0601050507032d', 'hex');
-const usageExtension = ids => ids.length > 1 ? [bothUsages] : ids.map(ext.extendedKeyUsage);
+const usageExtension = ids => ids.length > 1 ? [bothUsages] : ids.map(id => ext.extendedKeyUsage(id));
 let serial = 12000;
 // `end` and `start` select the validity period: it always lasts 86,460 seconds.
 export function certify({ key, signer, subject, issuer, ca = false, usages = ca ? [] : [DOCUMENT_EKU], start, end,
