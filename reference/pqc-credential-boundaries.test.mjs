@@ -48,14 +48,14 @@ for (const documentPayload of [undefined, 'HASH_ENVELOPE']) for (const label of 
   test(`PQ boundary: required header label ${label}, ${documentPayload ?? 'detached'}`, () => {
     const options = { credential, publicKey: documentKey.publicKey, documentPayload, requiredProtectedHeaders: new Map([[label, 'x']]) };
     const round = () => {
-      const { tbs, finish } = prepareDocumentSignature(document, options);
+      const { tbs, finish } = prepareDocumentSignature(document, { ...options, credentialCheck: 'NOT_CHECKED' });
       verifyDocumentSignature(finish(sign(null, tbs, documentKey.privateKey)), document, options);
     };
     assert.deepEqual(outcome(round), [2, 3].includes(label) ? { overall: 'INVALID', reason: 'MDOC_REQUIRED_HEADERS' } : { overall: 'VALID' });
   });
 
 const holderKey = generateKeyPairSync('ml-dsa-65').publicKey, holderJWK = holderKey.export({ format: 'jwk' });
-const holder = changes => () => prepareHolderAuthentication(session, { holderPublicKey: holderKey, ...changes });
+const holder = changes => () => prepareHolderAuthentication(session, { holderPublicKey: holderKey, ...changes, credentialCheck: 'NOT_CHECKED' });
 for (const [name, key] of [['missing', undefined], ['a secret key', createSecretKey(Buffer.alloc(32))], ['text', 'x']])
   refuses('holder key is ' + name, 'INVALID', 'MDOC_HOLDER_KEY', holder({ holderPublicKey: key }));
 test('PQ boundary: a holder proof with a document type of one character, and an approval input of one octet', () => {

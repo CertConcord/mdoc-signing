@@ -50,14 +50,14 @@ function suite(name, profileID, algorithm) {
     allowed_purposes: ['DOCUMENT_SIGN'], profile_id: profileID, status: { status_list: { uri: issuerURI + '1', idx: 8 } },
   } }, holderJWK: holder.publicKey.export({ format: 'jwk' }), certificate, privateKey: issuer.privateKey,
   signed: at, validFrom: at, validUntil: at + 3600 });
-  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey });
+  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   const signature = prepared.finish(sign(null, prepared.tbs, documentKey.privateKey)), deviceSigned = {};
   profiles[name] = { profileID, issuer: issuerURI, rootCertificate: hex(rootCertificate), certificate: hex(certificate),
     credential: hex(credential), signature: hex(signature), deviceSigned };
   function verify(id, record, request, expected, presentation) {
     if (!deviceSigned[record]) {
       const proof = prepareHolderAuthentication(Buffer.from(records[record].sessionTranscript, 'hex'),
-        { holderPublicKey: holder.publicKey, profileID });
+        { holderPublicKey: holder.publicKey, profileID, credentialCheck: 'NOT_CHECKED' });
       deviceSigned[record] = hex(proof.finish(sign(null, proof.tbs, holder.privateKey)));
     }
     add(`${name}-${id}`, { profile: name, ...(presentation ? { presentation } : {}), record, request, expected });

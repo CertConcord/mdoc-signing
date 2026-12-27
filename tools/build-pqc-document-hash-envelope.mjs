@@ -74,7 +74,7 @@ const documents = { first, second: Buffer.from('Another document.\n'), empty: Bu
 if (documents['sixty-four'].length !== 64) throw new Error('The document must have 64 bytes');
 const MEDIA = 'application/certconcord-mdoc-document', ENVELOPE = 'HASH_ENVELOPE', DEFAULT = null;
 const prepare = (on, document, form, requiredHeaders = [], input = {}) => prepareDocumentSignature(document, { credential: facts[on].bytes,
-  publicKey: facts[on].key.publicKey, requiredProtectedHeaders: new Map(requiredHeaders), ...(form ? { documentPayload: form } : {}), ...input });
+  publicKey: facts[on].key.publicKey, requiredProtectedHeaders: new Map(requiredHeaders), ...(form ? { documentPayload: form } : {}), ...input, credentialCheck: 'NOT_CHECKED' });
 const finish = (prepared, on) => prepared.finish(sign(null, prepared.tbs, facts[on].key.privateKey));
 
 const cases = [], VALID = { overall: 'VALID' };

@@ -89,7 +89,7 @@ for (const [name, expected, ...fields] of [['integer', VALID, [2, 1, 5]], ...Obj
 
 const document = Buffer.from('Comparison side fixture.\n'), subject = credential();
 {
-  const prepared = prepareDocumentSignature(document, { credential: subject, publicKey: keys.document.publicKey, documentPayload: 'HASH_ENVELOPE' });
+  const prepared = prepareDocumentSignature(document, { credential: subject, publicKey: keys.document.publicKey, documentPayload: 'HASH_ENVELOPE', credentialCheck: 'NOT_CHECKED' });
   const { value } = decode(prepared.finish(sign(null, prepared.tbs, keys.document.privateKey)));
   const COSE = invalid('MDOC_DOCUMENT_COSE');
   for (const [tag, expected] of [[18, VALID], [0, COSE], [24, COSE], [17, TAG], [19, TAG]])

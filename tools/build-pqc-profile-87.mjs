@@ -79,7 +79,7 @@ function credential(name, set, { issuerSet = set, holderKey = holder[set], docum
   auth[2] = encode(embedded(mso));
   auth[3] = sign(null, encode(['Signature1', auth[0], Buffer.alloc(0), auth[2]]), issuer[issuerSet].privateKey);
   const bytes = encode(issued);
-  const prepared = prepareDocumentSignature(document, { credential: bytes, publicKey: signer.publicKey });
+  const prepared = prepareDocumentSignature(document, { credential: bytes, publicKey: signer.publicKey, credentialCheck: 'NOT_CHECKED' });
   const approved = map({ [HOLDER_APPROVAL_NAMESPACE]: map({ [HOLDER_APPROVAL_ELEMENT]: digest(prepared.tbs) }) });
   credentials[name] = { certificate: path[0], credential: hex(bytes),
     signature: hex(prepared.finish(sign(null, prepared.tbs, signer.privateKey))),

@@ -37,7 +37,7 @@ const chainedStatusDER = certify('Synthetic MSO chained status issuer', statusSi
 const documentSPKI = documentKey.publicKey.export({ type: 'spki', format: 'der' });
 const document = Buffer.from('PQ MSO status reference fixture.\n');
 const sessionTranscript = encode([null, null, Buffer.alloc(32, 93)]);
-const proof = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey });
+const proof = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
 const deviceSigned = proof.finish(sign(null, proof.tbs, holder.privateKey));
 const claims = { subject_id: Buffer.alloc(32, 93), credential_id: Buffer.alloc(32, 94),
   issuer: issuerURI, signing_key: documentSPKI,
@@ -92,7 +92,7 @@ function add(id, expected, { status = map({ status_list: map(selected) }), names
     auth[3] = sign(null, encode(['Signature1', auth[0], Buffer.alloc(0), auth[2]]), issuer.privateKey);
   }
   const credential = encode(issued);
-  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey });
+  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   cases.push({ id: 'pqc-mso-status-' + id, mode, token, expected, withoutSelection,
     credential: hex(credential),
     signature: hex(prepared.finish(sign(null, prepared.tbs, documentKey.privateKey))) });

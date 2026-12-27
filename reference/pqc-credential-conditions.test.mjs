@@ -73,7 +73,7 @@ refuses('issuance, elements are a function without a prototype', 'INVALID', 'MDO
 
 const documentKey = generateKeyPairSync('ml-dsa-65'), signing = { credential, publicKey: documentKey.publicKey };
 const changed = change => () => {
-  const { tbs, finish } = prepareDocumentSignature(document, signing);
+  const { tbs, finish } = prepareDocumentSignature(document, { ...signing, credentialCheck: 'NOT_CHECKED' });
   const received = change(decode(finish(sign(null, tbs, documentKey.privateKey))));
   verifyDocumentSignature(encode(received), document, signing);
 };

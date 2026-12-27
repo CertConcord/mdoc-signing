@@ -29,7 +29,11 @@ const oid = dotted => {
   };
   return tlv(0x06, Buffer.from([...encodeArc(arcs[0] * 40 + arcs[1]), ...arcs.slice(2).flatMap(encodeArc)]));
 };
-const name = value => seq(set(seq(oid('2.5.4.3'), utf8(value))));
+// The DER of a Name. Each argument is the list of commonName values of one RelativeDistinguishedName; a value is text or DER.
+export const distinguishedName = (...parts) => seq(...parts.map(values =>
+  set(...values.map(value => seq(oid('2.5.4.3'), Buffer.isBuffer(value) ? value : utf8(value))))));
+const name = value => Buffer.isBuffer(value) ? value : distinguishedName([value]);
+const generalized = seconds => tlv(0x18, Buffer.from(new Date(seconds * 1000).toISOString().replace(/[-:T]|\.000/g, '')));
 const utc = seconds => {
   const date = new Date(seconds * 1000).toISOString();
   return tlv(0x17, Buffer.from(date.slice(2, 4) + date.slice(5, 7) + date.slice(8, 10) +
@@ -38,12 +42,16 @@ const utc = seconds => {
 // A default value is omitted in DER. For certificates that are not DER, 'FALSE' writes it and a number is the octet of the value.
 const flag = value => typeof value === 'number' ? [tlv(0x01, Buffer.from([value]))] : value ? [bool(value !== 'FALSE')] : [];
 const extension = (id, value, critical = true) => seq(oid(id), ...flag(critical), octet(value));
+// The DER of an AlgorithmIdentifier. `parameters` is DER too, so that a value that RFC 9881 does not permit can be written.
+export const algorithmIdentifier = (id, parameters = Buffer.alloc(0)) => seq(oid(id), parameters);
 const signatureOids = { 'ml-dsa-65': '2.16.840.1.101.3.4.3.18', 'ml-dsa-87': '2.16.840.1.101.3.4.3.19' };
 
 const keyUsageBit = bit => bitString(Buffer.from([0x80 >> bit]), 7 - bit);
 // Bit numbers from RFC 5280 section 4.2.1.3. DER drops trailing zero bits of a named bit list.
 const keyUsageBits = ['digitalSignature', 'nonRepudiation', 'keyEncipherment', 'dataEncipherment',
   'keyAgreement', 'keyCertSign', 'cRLSign', 'encipherOnly', 'decipherOnly'];
+const uriPoint = seq(seq(tlv(0xa0, tlv(0xa0, tlv(0x86, Buffer.from('http://ca.example/list.crl'))))));
+const accessMethodOids = { ocsp: '1.3.6.1.5.5.7.48.1', caIssuers: '1.3.6.1.5.5.7.48.2' };
 export const certificateExtension = {
   basicConstraints: (ca, pathLength, critical) => extension('2.5.29.19',
     seq(...flag(ca), ...(pathLength === undefined ? [] : [integer(pathLength)])), critical),
@@ -62,13 +70,25 @@ export const certificateExtension = {
   extendedKeyUsage: (id, critical) => extension('2.5.29.37', seq(oid(id)), critical),
   permittedDNS: domain => extension('2.5.29.30',
     seq(tlv(0xa0, seq(tlv(0x82, Buffer.from(domain)))))),
+  // RFC 9608 section 2. `value` is the content of extnValue, so that a value other than NULL can be written.
+  noRevAvail: (value, critical = false) => extension('2.5.29.56', value, critical),
+  crlDistributionPoints: (critical = false) => extension('2.5.29.31', uriPoint, critical),
+  freshestCRL: (critical = false) => extension('2.5.29.46', uriPoint, critical),
+  // Without methods the value has an AccessDescription that is not a SEQUENCE.
+  authorityInfoAccess: methods => extension('1.3.6.1.5.5.7.1.1', methods ? seq(...methods.map(method =>
+    seq(oid(accessMethodOids[method]), tlv(0x86, Buffer.from('http://ca.example/' + method))))) : seq(bool(true)), false),
+  subjectAltName: critical => extension('2.5.29.17', seq(tlv(0x86, Buffer.from('http://subject.example/'))), critical),
   // ITU-T X.660 reserves the 2.999 arc for examples, so no verifier recognizes this extension.
   example: critical => extension('2.999.1', tlv(0x05, Buffer.alloc(0)), critical),
 };
 
+// `signedAlgorithm`, `outerAlgorithm` and `keyAlgorithm` replace one AlgorithmIdentifier each; the signature stays that of the signer key.
+// `subject` and `issuer` are text for one commonName, or the DER of a Name. `serial` is a number or the octets of the INTEGER.
+// `uniqueIdentifiers` is the DER of the fields before the extensions, and `generalizedTime` selects the encoding of both times.
 // `version` is the content of the version field, or null for no field. An empty `extensions` array gives no extensions field.
 export function syntheticPqcCertificate({ subjectKey, signerKey, subject, issuer, serial, at, ca, version = integer(2),
-  extendedKeyUsage = '1.0.18013.5.1.2', extensions: selectedExtensions, extensionsTag = 0xa3 }) {
+  extendedKeyUsage = '1.0.18013.5.1.2', extensions: selectedExtensions, extensionsTag = 0xa3, signedAlgorithm, outerAlgorithm, keyAlgorithm,
+  uniqueIdentifiers = Buffer.alloc(0), generalizedTime = false }) {
   const signerOid = signatureOids[signerKey.asymmetricKeyType];
   if (!signerOid || !['ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'].includes(subjectKey.asymmetricKeyType))
     throw new Error('Synthetic certificate requires ML-DSA keys and an ML-DSA-65 or ML-DSA-87 signer');
@@ -78,11 +98,16 @@ export function syntheticPqcCertificate({ subjectKey, signerKey, subject, issuer
     extension('2.5.29.15', ca ? bitString(Buffer.from([0x06]), 1) : bitString(Buffer.from([0x80]), 7)),
   ];
   if (!selectedExtensions && !ca) extensions.push(extension('2.5.29.37', seq(oid(extendedKeyUsage))));
-  const tbs = seq(...(version === null ? [] : [tlv(0xa0, version)]), integer(serial), signatureAlgorithm, name(issuer),
-    seq(utc(at - 60), utc(at + 86400)), name(subject),
-    subjectKey.export({ type: 'spki', format: 'der' }),
+  const spki = subjectKey.export({ type: 'spki', format: 'der' });
+  // Both SEQUENCE heads of a SubjectPublicKeyInfo with an ML-DSA key have a fixed size: 4 octets, then the 13 octets of the algorithm.
+  const key = keyAlgorithm ? seq(keyAlgorithm, spki.subarray(17)) : spki;
+  const time = generalizedTime ? generalized : utc;
+  const tbs = seq(...(version === null ? [] : [tlv(0xa0, version)]), Buffer.isBuffer(serial) ? tlv(0x02, serial) : integer(serial), signedAlgorithm ?? signatureAlgorithm, name(issuer),
+    seq(time(at - 60), time(at + 86400)), name(subject),
+    key, uniqueIdentifiers,
     ...(extensions.length ? [tlv(extensionsTag, seq(...extensions))] : []));
-  const der = seq(tbs, signatureAlgorithm, bitString(sign(null, tbs, signerKey)));
+  const der = seq(tbs, outerAlgorithm ?? signatureAlgorithm, bitString(sign(null, tbs, signerKey)));
+  if (signedAlgorithm || outerAlgorithm || keyAlgorithm) return der;
   const certificate = new X509Certificate(der);
   if (!certificate.verify(createPublicKey(signerKey)))
     throw new Error('Synthetic certificate self-check failed');

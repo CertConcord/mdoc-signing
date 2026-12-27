@@ -38,7 +38,7 @@ const claims = { subject_id: Buffer.alloc(32, 0xa1), credential_id: Buffer.alloc
   signing_key_id: createHash('sha512').update(spki(documentKey.publicKey)).digest(),
   document_key_mode: 'INDEPENDENT_PQ', allowed_purposes: ['DOCUMENT_SIGN'],
   profile_id: BASE_PROFILE, status: { status_list: { uri: statusURI, idx: 1 } } };
-const proof = prepareHolderAuthentication(transcript, { holderPublicKey: holder.publicKey });
+const proof = prepareHolderAuthentication(transcript, { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
 const deviceSigned = proof.finish(sign(null, proof.tbs, holder.privateKey));
 function token(iss, signer) {
   const part = value => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -62,7 +62,7 @@ function signedCase(id, expected, issuerAuthorizations, selected = {}) {
     signed: at, validFrom: at, validUntil: at + 3600 }));
   get(issued, 'issuerAuth')[1].set(33, [certificate, upperDER]);
   const credential = encode(issued);
-  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey });
+  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   return { id, trustAnchorCertificate: hex(anchor), certificate: hex(certificate), credential: hex(credential),
     signature: hex(prepared.finish(sign(null, prepared.tbs, documentKey.privateKey))),
     ...(statusResult ? { statusCertificate: hex(statusWith ?

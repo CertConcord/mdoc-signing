@@ -52,8 +52,8 @@ signer('usage-bit-without-name', VALID, { usage: [0x03, 3, 0, 0x80, 1] });
 const document = Buffer.from('Boundary document'), sessionTranscript = encode([null, null, ['boundary']]);
 function presentation(id, docType, { wrongHolder = false } = {}) {
   const value = credential({ mso: set('docType', docType) });
-  const signed = prepareDocumentSignature(document, { credential: value, publicKey: keys.document.publicKey });
-  const proof = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: keys.holder.publicKey, docType });
+  const signed = prepareDocumentSignature(document, { credential: value, publicKey: keys.document.publicKey, credentialCheck: 'NOT_CHECKED' });
+  const proof = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: keys.holder.publicKey, docType, credentialCheck: 'NOT_CHECKED' });
   const signature = sign(null, proof.tbs, (wrongHolder ? keys.other : keys.holder).privateKey);
   const deviceSigned = encode({ nameSpaces: embedded(new Map()), deviceAuth: { deviceSignature: [encode(new Map([[1, -49]])), new Map(), null, signature] } });
   add('presentation-' + id, wrongHolder ? invalid('MDOC_HOLDER_SIGNATURE') : VALID, { entry: 'presentation', certificate: 'leaf', docType,

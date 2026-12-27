@@ -63,7 +63,7 @@ function buildSuite(withIntermediate) {
   const document = Buffer.from('Independent ML-DSA-65 document and issuer CA keys.\n');
   const sessionTranscript = encode([null, null, Buffer.alloc(32, 81)]);
   const holderPrepared = prepareHolderAuthentication(sessionTranscript,
-    { holderPublicKey: holder.publicKey });
+    { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
   const deviceSigned = holderPrepared.finish(sign(null, holderPrepared.tbs, holder.privateKey));
   const header = Buffer.from(JSON.stringify({ alg: 'ML-DSA-65',
     typ: 'statuslist+jwt' })).toString('base64url');
@@ -85,7 +85,7 @@ function buildSuite(withIntermediate) {
       credential = encode(decoded);
     }
     const prepared = prepareDocumentSignature(document,
-      { credential, publicKey: documentKey.publicKey });
+      { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
     const signature = prepared.finish(sign(null, prepared.tbs, documentKey.privateKey));
     const statusSignature = sign(null, tokenInput, privateKey);
     assert(verify(null, tokenInput, leaf.publicKey, statusSignature));

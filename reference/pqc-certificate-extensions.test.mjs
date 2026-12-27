@@ -301,6 +301,29 @@ test('issuance refuses a certificate with malformed extensions, with and without
   assert.equal(issue(leafWith([ee, signing, critical])), 'ISSUED');
 });
 
+test('issuance reports a reused key in the chain before an unprocessed critical extension', () => {
+  const [issuer, upper, holder] = Array.from({ length: 3 }, () => generateKeyPairSync('ml-dsa-65')), at = 1795740000, critical = extension('883701', [5, 0]);
+  const signed = (extensions, subject, parent, key, signer) => {
+    const whole = certificate(extensions, subject, parent, key.publicKey.export({ type: 'spki', format: 'der' }));
+    const body = whole.subarray(4, 8 + whole.readUInt16BE(6));
+    return tlv(0x30, body, algorithm, tlv(3, [0], sign(null, body, signer.privateKey)));
+  };
+  // The chain certificate has a key of its own, or the key of the issuer certificate below it.
+  const issue = (key, extensions) => {
+    const options = { namespaces: { [SIGNING_NAMESPACE]: { element: 1 } }, certificate: signed([ee, signing], 'leaf', 'upper', issuer, key),
+      certificateChain: [signed([ca, certSign, ...extensions], 'upper', 'root', key, key)], signed: at, validFrom: at, validUntil: at + 60,
+      holderJWK: holder.publicKey.export({ format: 'jwk' }) };
+    return [() => prepareIssuerSigned(options), () => issueIssuerSigned({ ...options, privateKey: issuer.privateKey })].map(run => {
+      try { return run() && 'ISSUED'; } catch (error) { return error.overall + '/' + error.code; }
+    });
+  };
+  const both = value => [value, value];
+  assert.deepEqual(issue(upper, []), both('ISSUED'));
+  assert.deepEqual(issue(upper, [critical]), both('UNSUPPORTED/MDOC_CERTIFICATE_CRITICAL_EXTENSION_UNSUPPORTED'));
+  assert.deepEqual(issue(issuer, []), both('INVALID/MDOC_KEY_ROLE_COLLISION'));
+  assert.deepEqual(issue(issuer, [critical]), both('INVALID/MDOC_KEY_ROLE_COLLISION'));
+});
+
 test('one octet after the signature of a certificate is refused by the reader and by the entries before it', () => {
   const entry = vectors.cases.find(({ expected }) => expected.overall === 'VALID'), der = bytes(entry.certificate);
   assert.equal(der[1], 0x82);

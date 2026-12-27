@@ -95,9 +95,9 @@ function suite(name, profileID, algorithm) {
   function flow(id, expected, { sent = {}, received = {}, signed = {}, credential = 'granted', headers, preparation } = {}) {
     const shown = { document: 'shown', ...sent }, approved = { ...shown, ...received }, by = { ...shown, ...signed };
     const inputOf = ({ document, documentPayload }, requiredProtectedHeaders = new Map()) =>
-      prepareDocumentSignature(documents[document], { credential: credentials[credential], publicKey: documentKey.publicKey, documentPayload, requiredProtectedHeaders });
+      prepareDocumentSignature(documents[document], { credential: credentials[credential], publicKey: documentKey.publicKey, documentPayload, requiredProtectedHeaders, credentialCheck: 'NOT_CHECKED' });
     const document = inputOf(by, new Map(Object.entries(headers ?? {}))), approvedSignatureInput = inputOf(approved).tbs;
-    const proof = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey, profileID, approvedSignatureInput });
+    const proof = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey, profileID, approvedSignatureInput, credentialCheck: 'NOT_CHECKED' });
     cases.push({ id: `pqc-openid4vp-transaction-${name}-${id}`, profile: name, credential, at: now, sent: ask(shown), received: ask(approved), approves: approved.document,
       ...(shown.documentPayload ? { documentPayload: shown.documentPayload } : {}), ...(headers ? { headers } : {}), approvedSignatureInput: hex(approvedSignatureInput),
       signature: hex(document.finish(sign(null, document.tbs, documentKey.privateKey))), deviceSigned: hex(proof.finish(sign(null, proof.tbs, holder.privateKey))),

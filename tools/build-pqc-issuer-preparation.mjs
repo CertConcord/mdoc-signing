@@ -56,9 +56,9 @@ function suite(name, profileID, algorithm, otherAlgorithm) {
     const credential = issue(selected, options);
     const proof = {};
     if (options.holderApproval) {
-      const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey });
+      const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
       const approval = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey, profileID,
-        approvedSignatureInput: prepared.tbs });
+        approvedSignatureInput: prepared.tbs, credentialCheck: 'NOT_CHECKED' });
       proof.signature = hex(prepared.finish(sign(null, prepared.tbs, documentKey.privateKey)));
       proof.deviceSigned = hex(approval.finish(sign(null, approval.tbs, holder.privateKey)));
     }

@@ -36,12 +36,12 @@ const credential = issueIssuerSigned({ namespaces: { [SIGNING_NAMESPACE]: claims
   validUntil: at + 3600 });
 const document = Buffer.from('PQ document with a later status-list token.\n');
 const preparedDocument = prepareDocumentSignature(document,
-  { credential, publicKey: documentKey.publicKey });
+  { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
 const signature = preparedDocument.finish(sign(null, preparedDocument.tbs,
   documentKey.privateKey));
 const sessionTranscript = encode([null, null, Buffer.alloc(32, 41)]);
 const preparedHolder = prepareHolderAuthentication(sessionTranscript,
-  { holderPublicKey: holder.publicKey });
+  { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
 const deviceSigned = preparedHolder.finish(sign(null, preparedHolder.tbs,
   holder.privateKey));
 const header = Buffer.from(JSON.stringify({ alg: 'ML-DSA-65', typ: 'statuslist+jwt' }))

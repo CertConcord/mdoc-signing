@@ -70,11 +70,11 @@ function mlDsa44DocumentSignature(credential, documentKey) {
   return encode([protectedBytes, new Map(), null, sign(null, tbs, documentKey.privateKey)]);
 }
 function documentSignature(credential, documentKey) {
-  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey });
+  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   return prepared.finish(sign(null, prepared.tbs, documentKey.privateKey));
 }
 function holderProof(holder) {
-  const proof = prepareHolderAuthentication(transcript, { holderPublicKey: holder.publicKey });
+  const proof = prepareHolderAuthentication(transcript, { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
   return proof.finish(sign(null, proof.tbs, holder.privateKey));
 }
 function serialize(id, chain, { credential, signature, deviceSigned, documentKey, holder }, overall, reason) {

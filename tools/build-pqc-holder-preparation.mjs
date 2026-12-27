@@ -40,12 +40,12 @@ function suite(name, profileID, algorithm) {
   issue('granted', {}, { holderApproval: mode });
   // The signature input of one document. `headers` holds application headers with text labels and values.
   const documentInput = (credential, { document = 'shown', documentPayload, headers = {} } = {}) => prepareDocumentSignature(documents[document],
-    { credential: credentials[credential], publicKey: documentKey.publicKey, documentPayload, requiredProtectedHeaders: new Map(Object.entries(headers)) });
+    { credential: credentials[credential], publicKey: documentKey.publicKey, documentPayload, requiredProtectedHeaders: new Map(Object.entries(headers)), credentialCheck: 'NOT_CHECKED' });
   // `at` is the time of the check and, without `stateTime`, both times of the presentation entry.
   function add(id, expected, { credential = 'granted', key = 'holder', approve, shown = {}, presented = shown, holderApproval = approve !== undefined,
     docType, ...rest } = {}) {
     const document = documentInput(credential, presented), signature = document.finish(sign(null, document.tbs, documentKey.privateKey));
-    const holder = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: keys[key].publicKey, profileID, docType, approvedSignatureInput: approve });
+    const holder = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: keys[key].publicKey, profileID, docType, approvedSignatureInput: approve, credentialCheck: 'NOT_CHECKED' });
     cases.push({ id: `pqc-holder-preparation-${name}-${id}`, profile: name, credential, key, trustAnchor: 'root', at: now, ...(docType ? { docType } : {}),
       ...(approve ? { approvedSignatureInput: hex(approve), shown: { document: 'shown', ...shown } } : {}),
       presented: { document: 'shown', ...presented }, holderApproval, ...rest, signature: hex(signature),
@@ -85,7 +85,7 @@ function suite(name, profileID, algorithm) {
     };
     add('approval-text', approval, { approve: Buffer.from('anything') });
     add('approval-other-credential', approval, { approve: input('second') });
-    add('approval-holder-input', approval, { approve: prepareHolderAuthentication(sessionTranscript, { holderPublicKey: keys.holder.publicKey }).tbs });
+    add('approval-holder-input', approval, { approve: prepareHolderAuthentication(sessionTranscript, { holderPublicKey: keys.holder.publicKey, credentialCheck: 'NOT_CHECKED' }).tbs });
     add('approval-algorithm', approval, { approve: change(value => value.set(1, -50)) });
     add('approval-content-type', approval, { approve: change(value => value.set(3, 'text/plain')) });
     add('approval-header-added', approval, { approve: input('granted', { headers }) });

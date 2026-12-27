@@ -101,7 +101,7 @@ test('policy callbacks run once and only for an admitted grant', () => {
 test('preparation copies the approved input and refuses another type', () => {
   const holder = generateKeyPairSync('ml-dsa-65'), options = { holderPublicKey: holder.publicKey };
   const input = Buffer.from('fixture'), wanted = createHash('sha512').update(input).digest();
-  const prepared = prepareHolderAuthentication(sessionTranscript, { ...options, approvedSignatureInput: input });
+  const prepared = prepareHolderAuthentication(sessionTranscript, { ...options, approvedSignatureInput: input, credentialCheck: 'NOT_CHECKED' });
   input.fill(0);
   const proof = decode(prepared.finish(sign(null, prepared.tbs, holder.privateKey)));
   assert.deepEqual(unembed(get(proof, 'nameSpaces')).get(HOLDER_APPROVAL_NAMESPACE).get(HOLDER_APPROVAL_ELEMENT), wanted);

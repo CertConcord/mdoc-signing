@@ -75,7 +75,8 @@ export const issueFixtureIssuerSigned = options =>
   p256(createPublicKey(options.privateKey)) || options.holderJWK?.kty === 'EC' ?
     issueLegacyIssuerSigned(options) : issueIssuerSigned(options);
 export const prepareFixtureDocumentSignature = (document, options) =>
-  p256(options.publicKey) ? prepareLegacyDocumentSignature(document, options) : prepareDocumentSignature(document, options);
+  p256(options.publicKey) ? prepareLegacyDocumentSignature(document, options) :
+    prepareDocumentSignature(document, { ...options, credentialCheck: 'NOT_CHECKED' });
 export const prepareFixtureHolderAuthentication = (sessionTranscript, options) =>
   p256(options.holderPublicKey) ? prepareLegacyHolderAuthentication(sessionTranscript, options) :
-    prepareHolderAuthentication(sessionTranscript, options);
+    prepareHolderAuthentication(sessionTranscript, { ...options, credentialCheck: 'NOT_CHECKED' });

@@ -27,7 +27,7 @@ for (const vector of vectors.cases) test('serialized PQ document map order: ' + 
   if (vector.expected.overall === 'VALID') {
     const reversedInput = new Map([...requiredProtectedHeaders].reverse());
     assert.deepEqual(prepareDocumentSignature(document,
-      { ...options, requiredProtectedHeaders: reversedInput }).finish(cose[3]), signature);
+      { ...options, requiredProtectedHeaders: reversedInput, credentialCheck: 'NOT_CHECKED' }).finish(cose[3]), signature);
     assert.deepEqual(verifyDocumentSignature(signature, document, options).signature, cose[3]);
   } else {
     assert.throws(() => verifyDocumentSignature(signature, document, options),

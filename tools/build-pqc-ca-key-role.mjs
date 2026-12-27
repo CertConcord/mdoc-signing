@@ -26,7 +26,7 @@ const spki = key => key.export({ format: 'der', type: 'spki' });
 const statusURI = 'https://issuer.example/pq/status/key-roles';
 const transcript = encode([null, null, ['pq-ca-role-challenge']]);
 const holderProof = prepareHolderAuthentication(transcript,
-  { holderPublicKey: holder.publicKey });
+  { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
 const deviceSigned = holderProof.finish(sign(null, holderProof.tbs, holder.privateKey));
 const claims = signingKey => ({ subject_id: Buffer.alloc(32, 0x61),
   credential_id: Buffer.alloc(32, 0x62), issuer: 'https://issuer.example/pq/',
@@ -41,7 +41,7 @@ function signedCase(id, signer, overall, reason, pathIntermediate = intermediate
   const issuerSigned = decode(issued);
   get(issuerSigned, 'issuerAuth')[1].set(33, [certificate, pathIntermediate]);
   const credential = encode(issuerSigned);
-  const prepared = prepareDocumentSignature(document, { credential, publicKey: signer.publicKey });
+  const prepared = prepareDocumentSignature(document, { credential, publicKey: signer.publicKey, credentialCheck: 'NOT_CHECKED' });
   const signature = prepared.finish(sign(null, prepared.tbs, signer.privateKey));
   return { id, credential: hex(credential), signature: hex(signature),
     ...(pathIntermediate !== intermediateCertificate ?

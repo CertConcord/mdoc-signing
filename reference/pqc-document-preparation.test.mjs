@@ -34,8 +34,8 @@ for (const entry of cases) test('PQ document preparation: ' + entry.id, () => {
     ...present({ documentPayload: entry.documentPayload }),
     authorizeIssuer: facts => ({ overall: facts.issuer === issuer && entry.authorized !== false ? 'VALID' : 'INVALID' }),
     resolveStatus: request => ({ status, overall: status === 'GOOD' ? 'VALID' : 'INVALID', algorithm: request.statusAlgorithm }) })), entry.expected);
-  // Without the check, preparation accepts the same input.
-  const plain = prepareDocumentSignature(selected, options);
+  // With NOT_CHECKED, preparation accepts the same input.
+  const plain = prepareDocumentSignature(selected, { ...options, credentialCheck: 'NOT_CHECKED' });
   assert.deepEqual(plain.finish(signatureOf(signature)), signature);
   // With it, a refused input returns nothing to sign, and an accepted one the same bytes.
   let prepared;
@@ -62,12 +62,14 @@ test('PQ document preparation: every saved document of the issuer vectors passes
   }
 });
 
-test('PQ document preparation: without the check, names of its members have no effect', () => {
-  const { check, options } = inputOf(find('v3-control')), plain = prepareDocumentSignature(document, options).tbs;
+test('PQ document preparation: with NOT_CHECKED, names of the members of the check have no effect', () => {
+  const { check, options: given } = inputOf(find('v3-control')), options = { ...given, credentialCheck: 'NOT_CHECKED' };
+  const plain = prepareDocumentSignature(document, options).tbs;
   const unread = Object.fromEntries([...Object.keys(check), 'docType', 'statusReference', 'statusTrustPoint'].map(name => [name, { get: () => assert.fail('not read') }]));
   assert.deepEqual(prepareDocumentSignature(document, Object.defineProperties({ ...options }, unread)).tbs, plain);
   assert.deepEqual(prepareDocumentSignature(document, { ...options, ...check, profileID: 'other' }).tbs, plain);
-  assert.deepEqual(prepareDocumentSignature(document, { ...options, credentialCheck: undefined }).tbs, plain);
+  for (const absent of [given, { ...given, credentialCheck: undefined }])
+    assert.deepEqual(failure(() => prepareDocumentSignature(document, absent)), { overall: 'INVALID', reason: 'MDOC_CREDENTIAL_CHECK_REQUIRED' });
 });
 
 test('PQ document preparation: the form of the check is judged before every other input', () => {
@@ -100,7 +102,7 @@ test('PQ document preparation: the time is a nonnegative integer that the caller
 });
 
 test('PQ document preparation: optional members with the value undefined are absent, and the check keeps its first values', () => {
-  const { check, options } = inputOf(find('v3-control')), plain = prepareDocumentSignature(document, options).tbs;
+  const { check, options } = inputOf(find('v3-control')), plain = prepareDocumentSignature(document, { ...options, credentialCheck: 'NOT_CHECKED' }).tbs;
   const credentialCheck = { ...check, docType: undefined, statusReference: undefined, statusTrustPoint: undefined };
   assert.deepEqual(failure(() => prepareDocumentSignature(document, { ...options, credentialCheck })), VALID);
   // Iterating the required headers runs caller code after the check was read.

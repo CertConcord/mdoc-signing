@@ -16,6 +16,12 @@ const registry = new Map([
   ['build-pqc-status-trust-point-usage.mjs', ['pqc-status-trust-point-usage.json']],
   ['build-pqc-status-critical-extension.mjs', ['pqc-status-critical-extension.json']],
   ['build-pqc-status-list-streams.mjs', ['pqc-status-list-streams.json']],
+  ['build-pqc-check-order.mjs', ['pqc-check-order.json']],
+  ['build-pqc-no-revocation-available.mjs', ['pqc-no-revocation-available.json']],
+  ['build-pqc-algorithm-parameters.mjs', ['pqc-algorithm-parameters.json']],
+  ['build-pqc-empty-names.mjs', ['pqc-empty-names.json']],
+  ['build-pqc-path-constraints.mjs', ['pqc-path-constraints.json']],
+  ['build-pqc-extension-forms.mjs', ['pqc-extension-forms.json']],
   ['build-pqc-certificate-extensions.mjs', ['pqc-certificate-extensions.json']],
   ['build-pqc-certificate-form.mjs', ['pqc-certificate-form.json']],
   ['build-pqc-certificate-key-usage.mjs', ['pqc-certificate-key-usage.json']],
@@ -100,6 +106,12 @@ const replay = new Map([
   ['build-pqc-status-trust-point-usage.mjs', 'pqc-status-trust-point-usage.test.mjs'],
   ['build-pqc-status-critical-extension.mjs', 'pqc-status-critical-extension.test.mjs'],
   ['build-pqc-status-list-streams.mjs', 'pqc-status-list-streams.test.mjs'],
+  ['build-pqc-check-order.mjs', 'pqc-check-order.test.mjs'],
+  ['build-pqc-no-revocation-available.mjs', 'pqc-no-revocation-available.test.mjs'],
+  ['build-pqc-algorithm-parameters.mjs', 'pqc-algorithm-parameters.test.mjs'],
+  ['build-pqc-empty-names.mjs', 'pqc-empty-names.test.mjs'],
+  ['build-pqc-path-constraints.mjs', 'pqc-path-constraints.test.mjs'],
+  ['build-pqc-extension-forms.mjs', 'pqc-extension-forms.test.mjs'],
   ['build-pqc-certificate-extensions.mjs', 'pqc-certificate-extensions.test.mjs'],
   ['build-pqc-certificate-form.mjs', 'pqc-certificate-extensions.test.mjs'],
   ['build-pqc-certificate-key-usage.mjs', 'pqc-certificate-extensions.test.mjs'],
@@ -184,7 +196,7 @@ const failures = [];
 let replayPassed = 0;
 
 try {
-  cpSync(join(root, 'package.json'), join(scratch, 'package.json'));
+  for (const file of ['package.json', 'superseded.json']) cpSync(join(root, file), join(scratch, file));
   for (const directory of ['reference', 'tools', 'vectors']) {
     cpSync(join(root, directory), join(scratch, directory), { recursive: true });
   }

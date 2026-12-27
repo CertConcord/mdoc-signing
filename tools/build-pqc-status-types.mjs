@@ -27,7 +27,7 @@ const statusDER = certify('Synthetic status types list signer', statusSigner, { 
 const documentSPKI = documentKey.publicKey.export({ type: 'spki', format: 'der' });
 const document = Buffer.from('Status list with more than one bit per entry.\n');
 const sessionTranscript = encode([null, null, Buffer.alloc(32, 111)]);
-const proof = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey });
+const proof = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
 const deviceSigned = proof.finish(sign(null, proof.tbs, holder.privateKey));
 const fixtures = [];
 function fixture(id, idx, mso = false) {
@@ -40,7 +40,7 @@ function fixture(id, idx, mso = false) {
     ...(mso ? {} : { status: { status_list: reference } }),
   } }, holderJWK: holder.publicKey.export({ format: 'jwk' }), certificate: issuerDER,
   privateKey: issuer.privateKey, signed: at, validFrom: at, validUntil: at + 3600, ...(mso ? { statusList: reference } : {}) });
-  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey });
+  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   fixtures.push({ id, idx, credential: hex(credential),
     signature: hex(prepared.finish(sign(null, prepared.tbs, documentKey.privateKey))) });
 }

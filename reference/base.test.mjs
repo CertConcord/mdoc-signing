@@ -81,7 +81,7 @@ test('external application critical headers are exact, signed, and mandatory', (
   const document = Buffer.from('document'), credential = Buffer.from(vectors.cases[0].credential, 'hex');
   const requiredProtectedHeaders = new Map([['urn:example:intent:2', Buffer.alloc(64, 1)]]);
   const options = { credential, publicKey: keys.publicKey, requiredProtectedHeaders };
-  const prepared = prepareDocumentSignature(document, options);
+  const prepared = prepareDocumentSignature(document, { ...options, credentialCheck: 'NOT_CHECKED' });
   const signature = prepared.finish(sign(null, prepared.tbs, keys.privateKey));
   verifyDocumentSignature(signature, document, options);
   assert.throws(() => verifyDocumentSignature(signature, document, { ...options, requiredProtectedHeaders: new Map() }), { code: 'MDOC_DOCUMENT_PROTECTED_HEADERS' });

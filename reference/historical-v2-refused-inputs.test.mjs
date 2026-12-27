@@ -47,6 +47,18 @@ test('v2 holder proof: ES256 is refused unless the caller selects it', () => {
   for (const changes of [{}, { allowLegacyClassical: undefined }, { allowLegacyClassical: false }])
     assert.throws(() => holder(changes), { code: 'MDOC_HOLDER_PROFILE_UNSUPPORTED', overall: 'UNSUPPORTED' });
 });
+test('v2 holder proof: a saved signature with one other bit is refused', () => {
+  const signature = get(get(decode(bytes(base.deviceSigned)), 'deviceAuth'), 'deviceSignature')[3];
+  // The first and the last bit of both halves of the signature.
+  for (const bit of [undefined, 0, 255, 256, 511]) {
+    const deviceSigned = bytes(base.deviceSigned), start = deviceSigned.indexOf(signature);
+    if (bit !== undefined) deviceSigned[start + (bit >> 3)] ^= 0x80 >> (bit & 7);
+    const holder = () => verifyHolderAuthentication(deviceSigned, bytes(base.credential), { ...saved, sessionTranscript: bytes(base.sessionTranscript),
+      profileID: base.profileID, classicalDeadlines: { 'ecdsa-p256': stateTime + 1 }, allowLegacyClassical: true });
+    if (bit === undefined) assert(holder().holderProof);
+    else assert.throws(holder, { code: 'MDOC_HOLDER_SIGNATURE', overall: 'INVALID' }, String(bit));
+  }
+});
 test('v2 deferred issuer facts: an x5chain array of one certificate is refused', () => {
   const value = decode(bytes(base.credential)), unprotected = get(value, 'issuerAuth')[1];
   assert.equal(verifyIssuerSignedDeferred(encode(value), saved).overall, 'INDETERMINATE');
@@ -276,6 +288,11 @@ test('the deferred v2 mode needs a P-256 document key', () => {
   assert.deepEqual(failure(() => deferred(credentialWith({ claims: { signing_key: key, signing_key_id: digest('sha512', key),
     document_key_mode: 'INDEPENDENT_PQ' } }), 'INDEPENDENT_PQ')),
     { overall: 'UNSUPPORTED', reason: 'MDOC_HISTORICAL_DOCUMENT_ALGORITHM' });
+});
+test('the deferred v2 mode checks the relation of the document key before its type', () => {
+  const key = spki(mldsa);
+  assert.deepEqual(failure(() => deferred(credentialWith({ claims: { signing_key: key, signing_key_id: digest('sha512', key),
+    document_key_mode: 'PASSKEY_KEY' } }), 'PASSKEY_KEY')), { overall: 'INVALID', reason: 'DOCUMENT_PASSKEY_KEY_BINDING' });
 });
 // Two P-256 points can have one coordinate in common. Both are then different keys.
 const prime = 2n ** 256n - 2n ** 224n + 2n ** 192n + 2n ** 96n - 1n, modulo = value => ((value % prime) + prime) % prime;

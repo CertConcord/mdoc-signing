@@ -47,12 +47,12 @@ const kidCredential = encode(withKid);
 const document = Buffer.from('Issuer-signed device key selection with a detached PQ document signature.\n');
 const documentSignature = credential => {
   const prepared = prepareDocumentSignature(document,
-    { credential, publicKey: documentKey.publicKey });
+    { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   return prepared.finish(sign(null, prepared.tbs, documentKey.privateKey));
 };
 const sessionTranscript = encode([null, null, Buffer.alloc(32, 0x53)]);
 const holderPreparation = prepareHolderAuthentication(sessionTranscript,
-  { holderPublicKey: holder.publicKey });
+  { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
 const deviceSigned = holderPreparation.finish(sign(null, holderPreparation.tbs, holder.privateKey));
 const list = Buffer.alloc(16);
 const header = Buffer.from(JSON.stringify({ alg: 'ML-DSA-65', typ: 'statuslist+jwt' })).toString('base64url');

@@ -38,8 +38,8 @@ for (const entry of cases) test('PQ holder preparation: ' + entry.id, () => {
       holderApproval: entry.holderApproval ? mode : undefined, documentPayload: presented.documentPayload, requiredProtectedHeaders: headersOf(presented) }),
     authorizeIssuer: facts => ({ overall: facts.issuer === issuer && entry.authorized !== false ? 'VALID' : 'INVALID' }),
     resolveStatus: request => ({ status, overall: status === 'GOOD' ? 'VALID' : 'INVALID', algorithm: request.statusAlgorithm }) })), entry.expected);
-  // Without the check, preparation accepts the same input.
-  const plain = prepare(options), expected = entry.preparation ?? entry.expected;
+  // With NOT_CHECKED, preparation accepts the same input.
+  const plain = prepare({ ...options, credentialCheck: 'NOT_CHECKED' }), expected = entry.preparation ?? entry.expected;
   assert.deepEqual(plain.finish(signatureOf(deviceSigned)), deviceSigned);
   // With it, a refused input returns nothing to sign, and an accepted one the same bytes.
   let prepared;
@@ -49,12 +49,15 @@ for (const entry of cases) test('PQ holder preparation: ' + entry.id, () => {
   assert.deepEqual(prepared.finish(signatureOf(deviceSigned)), deviceSigned);
 });
 
-test('PQ holder preparation: without the two options, other names have no effect', () => {
-  const { options, checked } = inputOf(find('v3-control-approval')), plain = prepare(options).tbs;
+test('PQ holder preparation: with NOT_CHECKED and no approved document, other names have no effect', () => {
+  const { options: given, checked } = inputOf(find('v3-control-approval')), options = { ...given, credentialCheck: 'NOT_CHECKED' };
+  const plain = prepare(options).tbs;
   const names = [...Object.keys(checked.credentialCheck), 'document', 'documentDigest', 'documentPayload', 'requiredProtectedHeaders', 'holderApproval'];
   const unread = Object.fromEntries(names.filter(name => !Object.hasOwn(options, name)).map(name => [name, { get: () => assert.fail('not read') }]));
   assert.deepEqual(prepare(Object.defineProperties({ ...options }, unread)).tbs, plain);
-  assert.deepEqual(prepare({ ...options, credentialCheck: undefined, approvedDocument: undefined }).tbs, plain);
+  assert.deepEqual(prepare({ ...options, approvedDocument: undefined }).tbs, plain);
+  for (const absent of [given, { ...given, credentialCheck: undefined, approvedDocument: undefined }])
+    assert.deepEqual(failure(() => prepare(absent)), invalid('MDOC_CREDENTIAL_CHECK_REQUIRED'));
 });
 
 const trap = () => assert.fail('no trap runs'), revoked = Proxy.revocable({}, {});
@@ -115,7 +118,7 @@ test('PQ holder preparation: the form of the approved document', () => {
 });
 
 test('PQ holder preparation: the check keeps its first values', () => {
-  const { options, checked } = inputOf(find('v3-control-approval')), plain = prepare(options).tbs, { credentialCheck: check } = checked;
+  const { options, checked } = inputOf(find('v3-control-approval')), plain = prepare({ ...options, credentialCheck: 'NOT_CHECKED' }).tbs, { credentialCheck: check } = checked;
   const requiredProtectedHeaders = new Map(), changing = { ...checked, approvedDocument: { ...checked.approvedDocument, requiredProtectedHeaders } };
   // Iterating the expected headers runs caller code before the comparison.
   let runs = 0;

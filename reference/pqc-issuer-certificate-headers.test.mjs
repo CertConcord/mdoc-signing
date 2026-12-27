@@ -12,14 +12,16 @@ import { verifyPqStatusToken } from './pq-status-token.mjs';
 const load = name => JSON.parse(readFileSync(new URL('../vectors/' + name, import.meta.url)));
 const { base, trust, certificates, cases } = load('pqc-issuer-certificate-headers.json');
 // The results of these cases that a later rule changed. Each names the earlier result, so that a wrong entry fails.
-const { superseded } = load('pqc-certificate-encoding.json');
+const superseded = load('../superseded.json').entries
+  .filter(value => value.file === 'vectors/pqc-issuer-certificate-headers.json' && value.array === '/cases');
 function current(entry, member) {
-  const [change, ...more] = superseded.filter(value => value.vector === 'vectors/pqc-issuer-certificate-headers.json' && value.id === entry.id && value.member === member);
+  const [change, ...more] = superseded.filter(value => value.id === entry.id && (Object.hasOwn(value.earlier, member) || Object.hasOwn(value.now, member)));
   assert.equal(more.length, 0);
   if (!change) return entry[member];
-  assert.deepEqual(entry[member], change.earlier);
-  assert.notDeepEqual(change.result, change.earlier);
-  return change.result;
+  assert(Object.hasOwn(change.now, member), 'this test gives a result for ' + member);
+  assert.deepEqual(entry[member], change.earlier[member]);
+  assert.notDeepEqual(change.now[member], change.earlier[member]);
+  return change.now[member];
 }
 const bytes = hex => Buffer.from(hex, 'hex');
 const find = id => cases.find(entry => entry.id === 'pqc-certificate-headers-' + id);
@@ -72,8 +74,8 @@ for (const entry of cases) test('PQ issuer certificate headers: ' + entry.id, ()
   for (const actual of standalone(credential, entry.certificate)) assert.deepEqual(actual, current(entry, 'standalone'));
 });
 test('every superseded result names a case of this file', () => {
-  assert.deepEqual(superseded.map(({ vector, id, member }) => [vector, id, member]), ['unprotected', 'protected', 'before-critical', 'before-thumbprint']
-    .map(name => ['vectors/pqc-issuer-certificate-headers.json', find('single-array-' + name)?.id, 'standalone']));
+  assert.deepEqual(superseded.map(({ id, now }) => [id, Object.keys(now)]), ['before-critical', 'before-thumbprint', 'protected', 'unprotected']
+    .map(name => [find('single-array-' + name)?.id, ['standalone']]));
 });
 
 // The header structure is checked before the signature, so these inputs need no new signature.

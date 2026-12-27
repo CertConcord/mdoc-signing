@@ -43,10 +43,10 @@ const credential = issueIssuerSigned({ namespaces: { [SIGNING_NAMESPACE]: claims
 const document = Buffer.from('Post-quantum presentation with a required document header.\n');
 const requiredProtectedHeaders = new Map([['urn:example:presentation:intent', 'document-signing']]);
 const documentPreparation = prepareDocumentSignature(document, {
-  credential, publicKey: documentKey.publicKey, requiredProtectedHeaders });
+  credential, publicKey: documentKey.publicKey, requiredProtectedHeaders, credentialCheck: 'NOT_CHECKED' });
 const signature = documentPreparation.finish(sign(null, documentPreparation.tbs, documentKey.privateKey));
 const sessionTranscript = encode([null, null, Buffer.alloc(32, 31)]);
-const holderPreparation = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey });
+const holderPreparation = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
 const deviceSigned = holderPreparation.finish(sign(null, holderPreparation.tbs, holder.privateKey));
 const statusToken = ttl => {
   const header = Buffer.from(JSON.stringify({ alg: 'ML-DSA-65', typ: 'statuslist+jwt' })).toString('base64url');

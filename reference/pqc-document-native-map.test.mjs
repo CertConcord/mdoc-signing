@@ -37,7 +37,7 @@ for (const row of vectors.cases) test('PQ document native Map: ' + row.id, () =>
     assert.throws(() => prepareDocumentSignature(document, options), { code: row.expected.reason });
     assert.throws(() => verifyDocumentSignature(signature, document, options), { code: row.expected.reason });
   } else {
-    assert.deepEqual(prepareDocumentSignature(document, options).finish(cose[3]), signature);
+    assert.deepEqual(prepareDocumentSignature(document, { ...options, credentialCheck: 'NOT_CHECKED' }).finish(cose[3]), signature);
     assert.deepEqual(verifyDocumentSignature(signature, document, options).signature, cose[3]);
   }
 });

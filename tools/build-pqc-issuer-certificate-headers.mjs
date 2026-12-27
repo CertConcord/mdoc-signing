@@ -36,7 +36,7 @@ const claims = { subject_id: Buffer.alloc(32, 0xb1), credential_id: Buffer.alloc
   signing_key_id: hash('sha512', spki(documentKey.publicKey)),
   document_key_mode: 'INDEPENDENT_PQ', allowed_purposes: ['DOCUMENT_SIGN'],
   profile_id: BASE_PROFILE, status: { status_list: { uri: statusURI, idx: 1 } } };
-const proof = prepareHolderAuthentication(transcript, { holderPublicKey: holder.publicKey });
+const proof = prepareHolderAuthentication(transcript, { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
 const deviceSigned = proof.finish(sign(null, proof.tbs, holder.privateKey));
 const part = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 const statusInput = part({ alg: 'ML-DSA-65', typ: 'statuslist+jwt' }) + '.' + part({ iss: statusURI,
@@ -67,7 +67,7 @@ function signedCase(id, expected, standalone, { leaf = 'direct', x5chain = direc
   auth[3] = sign(null, encode(['Signature1', auth[0], Buffer.alloc(0), auth[2]]), issuer.privateKey);
   if (badSignature) auth[3][0] ^= 1;
   const credential = encode(issued);
-  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey });
+  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   return { id, certificate: leaf, credential: hex(credential),
     signature: hex(prepared.finish(sign(null, prepared.tbs, documentKey.privateKey))),
     issuerSignatureValid: !badSignature, standalone, expected };

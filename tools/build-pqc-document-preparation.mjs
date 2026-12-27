@@ -44,7 +44,7 @@ function suite(name, profileID, algorithm, otherAlgorithm, otherProfile) {
   function add(id, expected, { credential = 'control', key = 'document', documentPayload, documentInput, ...rest } = {}) {
     const input = documentInput === 'DIGEST' ? { documentDigest: digest('sha512', document) } : {};
     const prepared = prepareDocumentSignature(documentInput === 'DIGEST' ? undefined : document,
-      { credential: credentials[credential], publicKey: keys[key].publicKey, documentPayload, ...input });
+      { credential: credentials[credential], publicKey: keys[key].publicKey, documentPayload, ...input, credentialCheck: 'NOT_CHECKED' });
     cases.push({ id: `pqc-document-preparation-${name}-${id}`, profile: name, credential, key, certificate: 'leaf', trustAnchor: 'root', at: now,
       ...(documentPayload ? { documentPayload } : {}), ...(documentInput ? { documentInput } : {}), ...rest,
       signature: hex(prepared.finish(sign(null, prepared.tbs, keys[key].privateKey))), expected });

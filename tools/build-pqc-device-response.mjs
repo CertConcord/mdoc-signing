@@ -52,8 +52,8 @@ function suite(name, profileID, algorithm) {
       status: { status_list: { uri: issuerURI + '1', idx: 5 } } } }, ...options });
   const credential = issue();
   function present(id, response, { parts = credential, docType, expected = VALID } = {}) {
-    const prepared = prepareDocumentSignature(document, { credential: parts, publicKey: documentKey.publicKey });
-    const proof = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey, profileID, docType });
+    const prepared = prepareDocumentSignature(document, { credential: parts, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
+    const proof = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey, profileID, docType, credentialCheck: 'NOT_CHECKED' });
     const deviceSigned = proof.finish(sign(null, proof.tbs, holder.privateKey));
     add(`${name}-${id}`, response(parts, deviceSigned), VALID, { profile: name, ...(docType ? { docType } : {}), credential: hex(parts), deviceSigned: hex(deviceSigned),
       signature: hex(prepared.finish(sign(null, prepared.tbs, documentKey.privateKey))), expected });

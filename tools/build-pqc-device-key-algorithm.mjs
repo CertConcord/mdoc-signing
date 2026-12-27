@@ -24,7 +24,7 @@ const issuerDER = syntheticPqcCertificate({ subjectKey: issuer.publicKey, signer
 const documentSPKI = documentKey.publicKey.export({ type: 'spki', format: 'der' });
 const document = Buffer.from('Device key with a typed algorithm identifier.\n');
 const sessionTranscript = encode([null, null, Buffer.alloc(32, 121)]);
-const proof = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holders['-49'].publicKey });
+const proof = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holders['-49'].publicKey, credentialCheck: 'NOT_CHECKED' });
 const deviceSigned = proof.finish(sign(null, proof.tbs, holders['-49'].privateKey));
 const part = value => Buffer.from(value).toString('base64url');
 const signed = part(JSON.stringify({ alg: 'ML-DSA-65', typ: 'statuslist+jwt' })) + '.' +
@@ -51,7 +51,7 @@ for (const [name, algorithm, admitted] of [['ml-dsa-65', -49, { overall: 'VALID'
     auth[2] = encode(embedded(mso));
     auth[3] = sign(null, encode(['Signature1', auth[0], Buffer.alloc(0), auth[2]]), issuer.privateKey);
     const credential = encode(credentialMap);
-    const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey });
+    const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
     cases.push({ id: `pqc-device-key-algorithm-${name}-${type}`, credential: hex(credential),
       signature: hex(prepared.finish(sign(null, prepared.tbs, documentKey.privateKey))),
       expected: type === 'integer' ? admitted : refused,

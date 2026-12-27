@@ -35,7 +35,7 @@ for (const entry of flows) test('PQ document approval request: ' + entry.id, () 
   assert.deepEqual(found, [entry.approves]);
   const approvedDocument = { document: bytes(documents[found[0]]), ...(request.documentPayload ? { documentPayload: request.documentPayload } : {}) };
   const credential = bytes(credentials[entry.credential]), certificate = bytes(certificates.leaf);
-  const approvedSignatureInput = prepareDocumentSignature(approvedDocument.document, { ...request, documentDigest: undefined, credential, publicKey: keyOf(documentKey) }).tbs;
+  const approvedSignatureInput = prepareDocumentSignature(approvedDocument.document, { ...request, documentDigest: undefined, credential, publicKey: keyOf(documentKey), credentialCheck: 'NOT_CHECKED' }).tbs;
   assert.deepEqual(approvedSignatureInput, bytes(entry.approvedSignatureInput));
   const shared = { issuerKey: new X509Certificate(certificate).publicKey, certificate, trustAnchorCertificate: bytes(certificates.root), profileID };
   const deviceSigned = bytes(entry.deviceSigned);

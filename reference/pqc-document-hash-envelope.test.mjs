@@ -74,8 +74,8 @@ test('a hash envelope has the header and the digest of RFC 9995', () => {
 test('preparation takes the document or its digest and names the input', () => {
   const key = generateKeyPairSync('ml-dsa-65'), options = changes => primitive(find('v3'), { publicKey: key.publicKey, ...changes });
   for (const document of Object.values(documents).map(bytes)) {
-    const whole = prepareDocumentSignature(document, options());
-    const digest = prepareDocumentSignature(undefined, options({ documentDigest: sha512(document) }));
+    const whole = prepareDocumentSignature(document, { ...options(), credentialCheck: 'NOT_CHECKED' });
+    const digest = prepareDocumentSignature(undefined, { ...options({ documentDigest: sha512(document) }), credentialCheck: 'NOT_CHECKED' });
     assert.deepEqual(whole.tbs, digest.tbs);
     assert.deepEqual([whole.documentPayload, whole.documentInput], [HASH_ENVELOPE, 'DOCUMENT']);
     assert.deepEqual([digest.documentPayload, digest.documentInput], [HASH_ENVELOPE, 'DIGEST']);
@@ -84,7 +84,7 @@ test('preparation takes the document or its digest and names the input', () => {
     assert.deepEqual(verifyDocumentSignature(wire, document, options()),
       { tbs: whole.tbs, signature, documentPayload: HASH_ENVELOPE, documentInput: 'DOCUMENT' });
   }
-  const plain = prepareDocumentSignature(bytes(documents.first), options({ documentPayload: undefined }));
+  const plain = prepareDocumentSignature(bytes(documents.first), { ...options({ documentPayload: undefined }), credentialCheck: 'NOT_CHECKED' });
   assert.deepEqual(Object.keys(plain), ['tbs', 'algorithm', 'finish']);
 });
 
@@ -187,10 +187,10 @@ test('the labels of RFC 9995 cannot be application headers of a hash envelope', 
     assert.throws(() => verifyDocumentSignature(bytes(entry.signature), document, options), code('MDOC_REQUIRED_HEADERS'));
     for (const result of complete(entry, { requiredProtectedHeaders })) assert.deepEqual(short(result), { overall: 'INVALID', reason: 'MDOC_REQUIRED_HEADERS' });
     // The default form keeps its result for these labels.
-    assert.equal(prepareDocumentSignature(document, { ...options, documentPayload: undefined }).algorithm, -49);
+    assert.equal(prepareDocumentSignature(document, { ...options, documentPayload: undefined, credentialCheck: 'NOT_CHECKED' }).algorithm, -49);
   }
   for (const label of [257, 261, '258'])
-    assert.equal(prepareDocumentSignature(document, primitive(entry, { requiredProtectedHeaders: new Map([[label, 'fixture']]) })).algorithm, -49);
+    assert.equal(prepareDocumentSignature(document, { ...primitive(entry, { requiredProtectedHeaders: new Map([[label, 'fixture']]) }), credentialCheck: 'NOT_CHECKED' }).algorithm, -49);
 });
 
 test('each entry reads the option once and keeps its digest input', () => {
@@ -204,13 +204,13 @@ test('each entry reads the option once and keeps its digest input', () => {
     const [options, reads] = once(optionsOf(entry));
     assert.equal(run(options).documentPayload, HASH_ENVELOPE); assert.equal(reads(), 1);
   }
-  const document = signed[0], documentDigest = sha512(document), expected = prepareDocumentSignature(document, primitive(entry)).tbs;
+  const document = signed[0], documentDigest = sha512(document), expected = prepareDocumentSignature(document, { ...primitive(entry), credentialCheck: 'NOT_CHECKED' }).tbs;
   for (const run of [options => prepareDocumentSignature(undefined, options).tbs,
     options => verifyDocumentSignature(signed[1], undefined, options).tbs]) {
     const given = Buffer.from(documentDigest);
     // The header iterator runs after the digest is copied.
     class Headers extends Map { *[Symbol.iterator]() { given.fill(0); } }
-    const [options, reads] = once(primitive(entry, { documentDigest: given, requiredProtectedHeaders: new Headers() }));
+    const [options, reads] = once(primitive(entry, { documentDigest: given, requiredProtectedHeaders: new Headers(), credentialCheck: 'NOT_CHECKED' }));
     assert.deepEqual(run(options), expected); assert.equal(reads(), 1);
     assert.deepEqual(given, Buffer.alloc(64));
   }

@@ -37,7 +37,7 @@ const documentSPKI = documentKey.publicKey.export({ type: 'spki', format: 'der' 
 const document = Buffer.from('Selected CWT status token with an independent document key.\n');
 const sessionTranscript = encode([null, null, Buffer.alloc(32, 91)]);
 const preparedHolder = prepareHolderAuthentication(sessionTranscript,
-  { holderPublicKey: holder.publicKey });
+  { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
 const deviceSigned = preparedHolder.finish(sign(null, preparedHolder.tbs, holder.privateKey));
 function fixture(id, certificate, chain) {
   let credential = issueIssuerSigned({ namespaces: { [SIGNING_NAMESPACE]: {
@@ -54,7 +54,7 @@ function fixture(id, certificate, chain) {
     credential = encode(decoded);
   }
   const prepared = prepareDocumentSignature(document,
-    { credential, publicKey: documentKey.publicKey });
+    { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   return { id, certificate: hex(certificate), credential: hex(credential),
     signature: hex(prepared.finish(sign(null, prepared.tbs, documentKey.privateKey))) };
 }

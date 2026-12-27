@@ -24,7 +24,7 @@ const spki = value => value.export({ format: 'der', type: 'spki' });
 const document = Buffer.from('PQ issuer authority-time document.\n');
 const transcript = encode([null, null, ['pq-authority-time-challenge']]);
 const holderPreparation = prepareHolderAuthentication(transcript,
-  { holderPublicKey: holder.publicKey });
+  { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
 const deviceSigned = holderPreparation.finish(sign(null, holderPreparation.tbs,
   holder.privateKey));
 const documentKeyDER = spki(documentKey.publicKey);
@@ -49,7 +49,7 @@ function signedCase(id, signed, overall, reason) {
     holderJWK: holder.publicKey.export({ format: 'jwk' }), certificate,
     privateKey: issuer.privateKey, signed, validFrom, validUntil });
   const prepared = prepareDocumentSignature(document,
-    { credential, publicKey: documentKey.publicKey });
+    { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   const signature = prepared.finish(sign(null, prepared.tbs, documentKey.privateKey));
   return { id, credential: hex(credential), signature: hex(signature),
     msoValidity: { signed, validFrom, validUntil },

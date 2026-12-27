@@ -44,8 +44,8 @@ function suite(name, profileID, algorithm, jwtAlgorithm) {
 
   function flow(id, credential, { documentPayload, certificate = 'leaf', statusReference, granted = true } = {}) {
     const approvalRequest = makeDocumentApprovalRequest({ credentialIds: ['signer'], document, documentPayload });
-    const input = prepareDocumentSignature(document, { credential: credentials[credential], publicKey: documentKey.publicKey, documentPayload });
-    const proof = prepareHolderAuthentication(openid4vpSessionTranscript(request), { holderPublicKey: holder.publicKey, profileID, approvedSignatureInput: input.tbs });
+    const input = prepareDocumentSignature(document, { credential: credentials[credential], publicKey: documentKey.publicKey, documentPayload, credentialCheck: 'NOT_CHECKED' });
+    const proof = prepareHolderAuthentication(openid4vpSessionTranscript(request), { holderPublicKey: holder.publicKey, profileID, approvedSignatureInput: input.tbs, credentialCheck: 'NOT_CHECKED' });
     flows[`${name}-${id}`] = { profile: name, credential, certificate, granted, ...(statusReference ? { statusReference } : {}), ...(documentPayload ? { documentPayload } : {}), approvalRequest,
       documentSignature: hex(input.finish(sign(null, input.tbs, documentKey.privateKey))),
       deviceResponse: hex(makeDeviceResponse({ credential: credentials[credential], deviceSigned: proof.finish(sign(null, proof.tbs, holder.privateKey)) })) };

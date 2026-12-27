@@ -29,7 +29,7 @@ const credential = issueIssuerSigned({ namespaces: { [SIGNING_NAMESPACE]: claims
   holderJWK: holder.publicKey.export({ format: 'jwk' }), certificate,
   privateKey: issuer.privateKey, signed: at, validFrom: at, validUntil: at + 3600 });
 const document = Buffer.from('PQ status-bound document fixture.\n');
-const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey });
+const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
 const documentSignature = prepared.finish(sign(null, prepared.tbs, documentKey.privateKey));
 const list = deflateSync(Buffer.alloc(16)).toString('base64url');
 function statusToken(patch = {}, signer = issuer.privateKey) {

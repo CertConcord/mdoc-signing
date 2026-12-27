@@ -36,9 +36,9 @@ function signedCase(id, holderKey, overall, reason) {
   const issuerSigned = decode(issued);
   get(issuerSigned, 'issuerAuth')[1].set(33, [certificate, intermediateCertificate]);
   const credential = encode(issuerSigned);
-  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey });
+  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   const signature = prepared.finish(sign(null, prepared.tbs, documentKey.privateKey));
-  const holderProof = prepareHolderAuthentication(transcript, { holderPublicKey: holderKey.publicKey });
+  const holderProof = prepareHolderAuthentication(transcript, { holderPublicKey: holderKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   const deviceSigned = holderProof.finish(sign(null, holderProof.tbs, holderKey.privateKey));
   return { id, credential: hex(credential), signature: hex(signature),
     deviceSigned: hex(deviceSigned), holderPublicKeyDER: hex(spki(holderKey.publicKey)),

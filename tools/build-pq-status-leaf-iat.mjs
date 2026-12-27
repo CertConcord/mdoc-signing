@@ -62,12 +62,12 @@ function buildFixture(boundary) {
   const document = Buffer.from(atEnd ? 'Selected PQ status leaf end boundary.\n' :
     'Selected PQ status token with independent document key.\n');
   const preparedDocument = prepareDocumentSignature(document,
-    { credential, publicKey: documentKey.publicKey });
+    { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   const documentSignature = preparedDocument.finish(sign(null, preparedDocument.tbs,
     documentKey.privateKey));
   const sessionTranscript = encode([null, null, Buffer.alloc(32, atEnd ? 91 : 61)]);
   const preparedHolder = prepareHolderAuthentication(sessionTranscript,
-    { holderPublicKey: holder.publicKey });
+    { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
   const deviceSigned = preparedHolder.finish(sign(null, preparedHolder.tbs,
     holder.privateKey));
 

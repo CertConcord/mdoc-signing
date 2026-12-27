@@ -104,7 +104,7 @@ const claims = {
 const document = Buffer.from('Separate ML-DSA-65 document and status roles under one PQ CA.\n');
 const sessionTranscript = encode([null, null, Buffer.alloc(32, 81)]);
 const preparedHolder = prepareHolderAuthentication(sessionTranscript,
-  { holderPublicKey: holder.publicKey });
+  { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
 const deviceSigned = preparedHolder.finish(sign(null, preparedHolder.tbs, holder.privateKey));
 function signedCredential(certDER, signingPrivate) {
   const credential = issueIssuerSigned({ namespaces: { [SIGNING_NAMESPACE]: claims },
@@ -114,7 +114,7 @@ function signedCredential(certDER, signingPrivate) {
   decoded.get('issuerAuth')[1].set(33, [certDER, intermediateDER]);
   const chainedCredential = encode(decoded);
   const prepared = prepareDocumentSignature(document,
-    { credential: chainedCredential, publicKey: documentKey.publicKey });
+    { credential: chainedCredential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   return { credential: chainedCredential, signature: prepared.finish(sign(null, prepared.tbs, documentKey.privateKey)) };
 }
 
@@ -129,7 +129,7 @@ const directCredential = issueIssuerSigned({ namespaces: { [SIGNING_NAMESPACE]: 
   certificate: directIssuerDER, privateKey: issuer.privateKey,
   signed: at, validFrom: at, validUntil: at + 3600 });
 const directPrepared = prepareDocumentSignature(document,
-  { credential: directCredential, publicKey: documentKey.publicKey });
+  { credential: directCredential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
 const directDocumentSignature = directPrepared.finish(
   sign(null, directPrepared.tbs, documentKey.privateKey));
 const header = Buffer.from(JSON.stringify({ alg: 'ML-DSA-65', typ: 'statuslist+jwt' })).toString('base64url');
@@ -188,7 +188,7 @@ function replaceIntermediate(value) {
   decoded.get('issuerAuth')[1].set(33, [issuerDER, value]);
   const credential = encode(decoded);
   const prepared = prepareDocumentSignature(document,
-    { credential, publicKey: documentKey.publicKey });
+    { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   return { credential: credential.toString('hex'),
     signature: prepared.finish(sign(null, prepared.tbs, documentKey.privateKey)).toString('hex') };
 }

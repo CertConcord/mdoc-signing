@@ -86,11 +86,11 @@ const refused = { overall: 'UNSUPPORTED', reason: 'MDOC_CERTIFICATE_CRITICAL_EXT
 for (const [id, certificate, intermediate, statusCertificate, expected] of [['leaf', 'critical-leaf', undefined, 'status', refused], ['leaf-control', 'leaf', undefined, 'status', revoked],
   ['intermediate', 'chained-leaf', 'critical-intermediate', 'chained-status', refused], ['intermediate-control', 'chained-leaf', 'intermediate', 'chained-status', revoked]]) {
   const value = credential({ data, certificate: Buffer.from(certificates[certificate], 'hex'), ...(intermediate ? { chain: [Buffer.from(certificates[intermediate], 'hex')] } : {}) });
-  const prepared = prepareDocumentSignature(document, { credential: value, publicKey: keys.document.publicKey });
+  const prepared = prepareDocumentSignature(document, { credential: value, publicKey: keys.document.publicKey, credentialCheck: 'NOT_CHECKED' });
   cases.push({ id: 'pqc-status-critical-extension-complete-' + id, complete: true, token: 'jwt', certificate, ...(intermediate ? { intermediate } : {}), statusCertificate, expected,
     credential: hex(value), signature: hex(prepared.finish(sign(null, prepared.tbs, keys.document.privateKey))) });
 }
-const proof = prepareHolderAuthentication(transcript, { holderPublicKey: keys.holder.publicKey });
+const proof = prepareHolderAuthentication(transcript, { holderPublicKey: keys.holder.publicKey, credentialCheck: 'NOT_CHECKED' });
 
 writeFileSync(new URL('../vectors/pqc-status-critical-extension.json', import.meta.url), JSON.stringify({
   schemaVersion: 1, profile: 'mdoc-signing-pqc-status-critical-extension',

@@ -37,7 +37,7 @@ const statusLeaf = (issuerName, signer, key = statusSigner, options = {}) =>
 const documentSPKI = documentKey.publicKey.export({ type: 'spki', format: 'der' });
 const document = Buffer.from('MSO status reference that names a trust point.\n');
 const sessionTranscript = encode([null, null, Buffer.alloc(32, 98)]);
-const proof = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey });
+const proof = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
 const deviceSigned = proof.finish(sign(null, proof.tbs, holder.privateKey));
 
 // One credential for each mode and signed trust point; undefined leaves the member out.
@@ -58,7 +58,7 @@ function fixture(id, mode, certificate, members, issuerCertificate) {
   auth[2] = encode(embedded(mso));
   auth[3] = sign(null, encode(['Signature1', auth[0], Buffer.alloc(0), auth[2]]), issuer.privateKey);
   const credential = encode(issued);
-  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey });
+  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   fixtures.push({ id, certificate: hex(leaf), credential: hex(credential),
     signature: hex(prepared.finish(sign(null, prepared.tbs, documentKey.privateKey))) });
 }

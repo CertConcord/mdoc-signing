@@ -103,7 +103,7 @@ test('holder preparation refuses a malformed transcript and wrong signature', ()
   const certificate = bytes(vectors.base.certificate), issuerKey = new X509Certificate(certificate).publicKey;
   const facts = inspectIssuerSigned(bytes(vectors.base.credential), { issuerKey, certificate });
   assert.throws(() => prepareHolderAuthentication(Buffer.from('82f6f6', 'hex'), { holderPublicKey: facts.holderPublicKey }), { code: 'MDOC_SESSION_TRANSCRIPT' });
-  const prepared = prepareHolderAuthentication(bytes(vectors.base.sessionTranscript), { holderPublicKey: facts.holderPublicKey });
+  const prepared = prepareHolderAuthentication(bytes(vectors.base.sessionTranscript), { holderPublicKey: facts.holderPublicKey, credentialCheck: 'NOT_CHECKED' });
   assert.throws(() => prepared.finish(Buffer.alloc(3309)), { code: 'MDOC_HOLDER_SIGNATURE' });
 });
 

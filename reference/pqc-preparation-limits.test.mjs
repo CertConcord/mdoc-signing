@@ -43,7 +43,7 @@ for (const [type, length] of Object.entries(SIGNATURE)) {
     const optionsOf = requiredProtectedHeaders => ({ credential: Buffer.from('credential'), publicKey: documentKey.publicKey,
       documentPayload, requiredProtectedHeaders });
     const signature = headers => {
-      const { tbs, finish } = prepareDocumentSignature(document, optionsOf(headers));
+      const { tbs, finish } = prepareDocumentSignature(document, { ...optionsOf(headers), credentialCheck: 'NOT_CHECKED' });
       return finish(sign(null, tbs, documentKey.privateKey));
     };
     const form = documentPayload ?? 'detached';

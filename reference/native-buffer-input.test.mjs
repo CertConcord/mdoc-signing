@@ -152,9 +152,9 @@ test('document signature preparation binds the presented document bytes', () => 
   const shadowed = Buffer.from(changed);
   shadowed.valueOf = () => input.document;
   const options = { credential: input.credential, publicKey: validated.publicKey };
-  const expected = prepareDocumentSignature(changed, options).tbs;
-  assert.notDeepEqual(expected, prepareDocumentSignature(input.document, options).tbs);
-  assert.deepEqual(prepareDocumentSignature(shadowed, options).tbs, expected);
+  const expected = prepareDocumentSignature(changed, { ...options, credentialCheck: 'NOT_CHECKED' }).tbs;
+  assert.notDeepEqual(expected, prepareDocumentSignature(input.document, { ...options, credentialCheck: 'NOT_CHECKED' }).tbs);
+  assert.deepEqual(prepareDocumentSignature(shadowed, { ...options, credentialCheck: 'NOT_CHECKED' }).tbs, expected);
 });
 
 test('direct document verification uses one private document snapshot', () => {
@@ -164,7 +164,7 @@ test('direct document verification uses one private document snapshot', () => {
   assert.equal(validated.overall, 'VALID');
   const options = { credential: input.credential, publicKey: validated.publicKey };
   const ordinary = verifyDocumentSignature(input.signature, input.document, options);
-  assert.deepEqual(ordinary.tbs, prepareDocumentSignature(input.document, options).tbs);
+  assert.deepEqual(ordinary.tbs, prepareDocumentSignature(input.document, { ...options, credentialCheck: 'NOT_CHECKED' }).tbs);
 
   const verifyAfterFirstCopy = firstIsValid => {
     const shared = Buffer.from(new SharedArrayBuffer(input.document.length));
@@ -204,10 +204,10 @@ test('document signature packaging retains the verified signature bytes', () => 
   const signature = decode(input.signature)[3];
   signature.valueOf = () => Buffer.alloc(signature.length);
   const options = { credential: input.credential, publicKey: validated.publicKey };
-  const output = prepareDocumentSignature(input.document, options).finish(signature);
+  const output = prepareDocumentSignature(input.document, { ...options, credentialCheck: 'NOT_CHECKED' }).finish(signature);
   const extracted = decode(output)[3];
   assert.deepEqual(extracted, decode(input.signature)[3]);
-  assert.equal(verify(null, prepareDocumentSignature(input.document, options).tbs,
+  assert.equal(verify(null, prepareDocumentSignature(input.document, { ...options, credentialCheck: 'NOT_CHECKED' }).tbs,
     validated.publicKey, extracted), true);
   assert(verifyDocumentSignature(output, input.document, options).signature);
 });
@@ -240,11 +240,11 @@ test('holder proof packaging retains the verified DeviceSignature bytes', () => 
   const signature = decode(bytes(v.deviceSigned)).get('deviceAuth').get('deviceSignature')[3];
   signature.valueOf = () => Buffer.alloc(signature.length);
   const output = prepareHolderAuthentication(options.sessionTranscript,
-    { holderPublicKey: facts.holderPublicKey }).finish(signature);
+    { holderPublicKey: facts.holderPublicKey, credentialCheck: 'NOT_CHECKED' }).finish(signature);
   const extracted = decode(output).get('deviceAuth').get('deviceSignature')[3];
   assert.deepEqual(extracted, decode(bytes(v.deviceSigned)).get('deviceAuth').get('deviceSignature')[3]);
   assert.equal(verify(null, prepareHolderAuthentication(options.sessionTranscript,
-    { holderPublicKey: facts.holderPublicKey }).tbs, facts.holderPublicKey, extracted), true);
+    { holderPublicKey: facts.holderPublicKey, credentialCheck: 'NOT_CHECKED' }).tbs, facts.holderPublicKey, extracted), true);
   assert(verifyHolderAuthentication(output, credential, options).holderProof.signature);
 });
 
@@ -282,7 +282,7 @@ test('document finish packages only a signature verified from its retained snaps
   const original = decode(input.signature)[3];
   const shared = Buffer.from(new SharedArrayBuffer(original.length));
   original.copy(shared);
-  const prepared = prepareDocumentSignature(input.document, options);
+  const prepared = prepareDocumentSignature(input.document, { ...options, credentialCheck: 'NOT_CHECKED' });
   let packageBytes, error;
   const attempt = mutateSharedSourceDuringCopy(shared, () => {
     try { packageBytes = prepared.finish(shared); }
@@ -302,7 +302,7 @@ test('holder finish packages only a DeviceSignature verified from its retained s
   const shared = Buffer.from(new SharedArrayBuffer(original.length));
   original.copy(shared);
   const prepared = prepareHolderAuthentication(options.sessionTranscript,
-    { holderPublicKey: facts.holderPublicKey });
+    { holderPublicKey: facts.holderPublicKey, credentialCheck: 'NOT_CHECKED' });
   let packageBytes, error;
   const attempt = mutateSharedSourceDuringCopy(shared, () => {
     try { packageBytes = prepared.finish(shared); }

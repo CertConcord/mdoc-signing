@@ -21,7 +21,7 @@ for (const vector of vectors.cases) test('serialized PQ document headers: ' + ve
     const selected = { ...options, requiredProtectedHeaders: reversedInput };
     assert.deepEqual(decode(cose[0]).get(2),
       [CREDENTIAL_HEADER, 'urn:example:a', 'urn:example:z']);
-    assert.deepEqual(prepareDocumentSignature(document, selected).finish(cose[3]), signature);
+    assert.deepEqual(prepareDocumentSignature(document, { ...selected, credentialCheck: 'NOT_CHECKED' }).finish(cose[3]), signature);
     assert.deepEqual(verifyDocumentSignature(signature, document, selected).signature, cose[3]);
   } else assert.throws(() => verifyDocumentSignature(signature, document, options), {
     overall: vector.expected.overall, code: vector.expected.reason,

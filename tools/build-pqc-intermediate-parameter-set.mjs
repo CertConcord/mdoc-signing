@@ -38,9 +38,9 @@ function signedCase(id, intermediateType, serial, overall, reason) {
   const issuerSigned = decode(issued);
   get(issuerSigned, 'issuerAuth')[1].set(33, [certificate, intermediateCertificate]);
   const credential = encode(issuerSigned);
-  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey });
+  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   const signature = prepared.finish(sign(null, prepared.tbs, documentKey.privateKey));
-  const proof = prepareHolderAuthentication(transcript, { holderPublicKey: holder.publicKey });
+  const proof = prepareHolderAuthentication(transcript, { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
   const deviceSigned = proof.finish(sign(null, proof.tbs, holder.privateKey));
   const header = Buffer.from(JSON.stringify({ alg: 'ML-DSA-65', typ: 'statuslist+jwt' })).toString('base64url');
   const payload = Buffer.from(JSON.stringify({ iss: statusURI, sub: statusURI, iat: at, exp: at + 300, ttl: 300,

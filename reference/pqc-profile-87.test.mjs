@@ -121,7 +121,7 @@ test('holder proof preparation takes the parameter set from the profile', () => 
   const keys = { [BASE_PROFILE]: generateKeyPairSync('ml-dsa-65'), [PQ87_PROFILE]: generateKeyPairSync('ml-dsa-87') };
   for (const profileID of [BASE_PROFILE, PQ87_PROFILE]) {
     const { publicKey, privateKey } = keys[profileID];
-    const proof = prepareHolderAuthentication(transcript, { holderPublicKey: publicKey, profileID });
+    const proof = prepareHolderAuthentication(transcript, { holderPublicKey: publicKey, profileID, credentialCheck: 'NOT_CHECKED' });
     const { deviceAuth } = Object.fromEntries(decode(proof.finish(sign(null, proof.tbs, privateKey))));
     assert.equal(decode(deviceAuth.get('deviceSignature')[0]).get(1), profileID === BASE_PROFILE ? -49 : -50);
     assert.throws(() => prepareHolderAuthentication(transcript, { holderPublicKey: publicKey,

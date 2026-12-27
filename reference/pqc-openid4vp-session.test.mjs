@@ -63,7 +63,7 @@ for (const entry of cases) test('PQ OpenID4VP session: ' + entry.id, () => {
   // Preparation takes the same record: the saved signature makes the same proof, and only for the signed record.
   const { holderPublicKey } = verifyWith(bytes(records[entry.record].sessionTranscript)).issuerFacts;
   const holderSignature = get(get(decode(proof), 'deviceAuth'), 'deviceSignature')[3];
-  const prepare = () => prepareHolderAuthentication(sessionTranscript, { holderPublicKey, profileID }).finish(holderSignature);
+  const prepare = () => prepareHolderAuthentication(sessionTranscript, { holderPublicKey, profileID, credentialCheck: 'NOT_CHECKED' }).finish(holderSignature);
   assert.deepEqual(failure(prepare), entry.expected);
   if (entry.expected.overall === 'VALID') assert.deepEqual(prepare(), proof);
 });

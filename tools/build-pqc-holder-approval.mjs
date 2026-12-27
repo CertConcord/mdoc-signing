@@ -63,7 +63,7 @@ const documents = { first: Buffer.from('First document for holder approval.\n'),
 const transcript = [null, null, Buffer.alloc(32, 113)], otherTranscript = [null, null, Buffer.alloc(32, 114)];
 const sessionTranscript = encode(transcript);
 const prepare = (name, document, requiredHeaders = {}) => prepareDocumentSignature(documents[document], {
-  credential: credentialBytes[name], publicKey: credentialKey[name].publicKey, requiredProtectedHeaders: map(requiredHeaders) });
+  credential: credentialBytes[name], publicKey: credentialKey[name].publicKey, requiredProtectedHeaders: map(requiredHeaders), credentialCheck: 'NOT_CHECKED' });
 const element = value => map({ [NS]: map({ [ELEMENT]: value }) });
 const approve = tbs => element(digest('sha512', tbs));
 function device(nameSpaces, { session = transcript, key = holder } = {}) {
@@ -93,7 +93,7 @@ function add(name, expected, { on = 'granted', document = 'first', approval = ap
 }
 // The holder key signs before or after the document key; the approved input is the same.
 const early = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey,
-  approvedSignatureInput: prepare('granted', 'first').tbs });
+  approvedSignatureInput: prepare('granted', 'first').tbs, credentialCheck: 'NOT_CHECKED' });
 add('approved-first', VALID, { deviceSigned: early.finish(sign(null, early.tbs, holder.privateKey)) });
 add('approved', VALID);
 add('approved-87', VALID, { on: 'granted-87' });

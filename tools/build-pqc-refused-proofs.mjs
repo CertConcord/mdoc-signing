@@ -16,7 +16,7 @@ const V2 = 'MDOC-SIGNING-PERSON-PQ-v2', p256 = coseKey({ kty: 'EC', crv: 'P-256'
 const v2 = credential({ data: claims({ profile_id: V2 }) });
 const v2P256 = credential({ data: claims({ profile_id: V2 }), mso: set('deviceKeyInfo', new Map([['deviceKey', p256]])) });
 const signatureOver = value => {
-  const prepared = prepareDocumentSignature(document, { credential: value, publicKey: keys.document.publicKey });
+  const prepared = prepareDocumentSignature(document, { credential: value, publicKey: keys.document.publicKey, credentialCheck: 'NOT_CHECKED' });
   return prepared.finish(sign(null, prepared.tbs, keys.document.privateKey));
 };
 const documents = { plain: signatureOver(plainCredential), granted: signatureOver(granted) };

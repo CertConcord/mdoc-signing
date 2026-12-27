@@ -25,7 +25,7 @@ const auxiliaryNamespace = 'org.example.auxiliary.1';
 const VALID_INDEX = 1, REVOKED_INDEX = 2;
 const document = Buffer.from('PQ namespace selection and status order fixture.\n');
 const sessionTranscript = encode([null, null, Buffer.alloc(32, 0xb3)]);
-const proof = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey });
+const proof = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
 const deviceSigned = proof.finish(sign(null, proof.tbs, holder.privateKey));
 const spki = documentKey.publicKey.export({ type: 'spki', format: 'der' });
 const status = idx => ({ status_list: { uri: statusURI, idx } });
@@ -39,7 +39,7 @@ function fixture(id, signing, auxiliary) {
   const credential = issueIssuerSigned({ namespaces: { [SIGNING_NAMESPACE]: claims, [auxiliaryNamespace]: auxiliary },
     holderJWK: holder.publicKey.export({ format: 'jwk' }), certificate, privateKey: issuer.privateKey,
     signed: at, validFrom: at, validUntil: at + 3600 });
-  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey });
+  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   return { id, credential: hex(credential),
     signature: hex(prepared.finish(sign(null, prepared.tbs, documentKey.privateKey))) };
 }

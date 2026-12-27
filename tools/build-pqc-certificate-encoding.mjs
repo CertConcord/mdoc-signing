@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { BASE_PROFILE, issueIssuerSigned, prepareDocumentSignature, SIGNING_NAMESPACE } from '../reference/base.mjs';
 import { prepareHolderAuthentication } from '../reference/holder-auth.mjs';
@@ -78,7 +78,7 @@ const claims = { subject_id: Buffer.alloc(32, 0xc1), credential_id: Buffer.alloc
   profile_id: BASE_PROFILE, status: { status_list: { uri: statusURI, idx: 1 } } };
 const document = Buffer.from('PQ certificate encoding fixture.\n');
 const transcript = encode([null, null, ['certificate-encoding-challenge']]);
-const proof = prepareHolderAuthentication(transcript, { holderPublicKey: holder.publicKey });
+const proof = prepareHolderAuthentication(transcript, { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
 const deviceSigned = proof.finish(sign(null, proof.tbs, holder.privateKey));
 const issue = changes => issueIssuerSigned({ namespaces: { [SIGNING_NAMESPACE]: claims }, holderJWK: holder.publicKey.export({ format: 'jwk' }),
   certificate: certificates.leaf, privateKey: leaf.privateKey, signed: at, validFrom: at, validUntil: at + 3600, ...changes });
@@ -92,7 +92,7 @@ function credentialFor(leafName, upperName) {
   issuerAuth[0] = encode(new Map([[1, -49], [34, [-16, createHash('sha256').update(certificate).digest()]]]));
   issuerAuth[1].set(33, [certificate, certificates[upperName]]);
   issuerAuth[3] = sign(null, encode(['Signature1', issuerAuth[0], Buffer.alloc(0), issuerAuth[2]]), leaf.privateKey);
-  const credential = encode(issued), prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey });
+  const credential = encode(issued), prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   credentials[name] = { credential: hex(credential), signature: hex(prepared.finish(sign(null, prepared.tbs, documentKey.privateKey))) };
   return name;
 }
@@ -160,12 +160,10 @@ for (const { id, certificate, intermediate, issuance } of cases)
     if (JSON.stringify(actual) !== JSON.stringify(issuance[name])) throw new Error(`${id}: issuance ${name} gives ${JSON.stringify(actual)}`);
   }
 
-// Results in an earlier file that no longer hold. That file keeps its bytes, and its test takes these results in place of the earlier ones.
-const superseded = Object.entries({ unprotected: { outcome: 'RETURNED' }, protected: { outcome: 'RETURNED' },
-  'before-critical': { overall: 'UNSUPPORTED', reason: 'COSE_CRITICAL_UNSUPPORTED' },
-  'before-thumbprint': { overall: 'UNSUPPORTED', reason: 'MDOC_CERTIFICATE_THUMBPRINT_UNSUPPORTED' } })
-  .map(([name, earlier]) => ({ vector: 'vectors/pqc-issuer-certificate-headers.json', id: 'pqc-certificate-headers-single-array-' + name,
-    member: 'standalone', earlier, result: chain }));
+// Results in an earlier file that no longer hold. superseded.json lists them; this corpus repeats those of one file.
+const superseded = JSON.parse(readFileSync(new URL('../superseded.json', import.meta.url))).entries
+  .filter(({ file, array }) => file === 'vectors/pqc-issuer-certificate-headers.json' && array === '/cases')
+  .map(({ file, id, earlier, now }) => ({ vector: file, id, member: 'standalone', earlier: earlier.standalone, result: now.standalone }));
 
 writeFileSync(new URL('../vectors/pqc-certificate-encoding.json', import.meta.url), JSON.stringify({
   schemaVersion: 1, profile: 'mdoc-signing-pqc-certificate-encoding',

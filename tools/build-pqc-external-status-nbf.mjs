@@ -43,12 +43,12 @@ const credential = issueIssuerSigned({ namespaces: { [SIGNING_NAMESPACE]: claims
   privateKey: issuer.privateKey, signed: at, validFrom: at, validUntil: at + 3600 });
 const document = Buffer.from('External PQ status issuer with a historical NBF boundary.\n');
 const preparedDocument = prepareDocumentSignature(document,
-  { credential, publicKey: documentKey.publicKey });
+  { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
 const documentSignature = preparedDocument.finish(sign(null, preparedDocument.tbs,
   documentKey.privateKey));
 const sessionTranscript = encode([null, null, Buffer.alloc(32, 81)]);
 const preparedHolder = prepareHolderAuthentication(sessionTranscript,
-  { holderPublicKey: holder.publicKey });
+  { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
 const deviceSigned = preparedHolder.finish(sign(null, preparedHolder.tbs,
   holder.privateKey));
 const list = deflateSync(Buffer.alloc(16)).toString('base64url');

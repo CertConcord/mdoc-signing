@@ -38,7 +38,7 @@ function credentialFor(publicKey, identifier) {
 }
 function signatureFor(credential, document, key) {
   const prepared = prepareDocumentSignature(document,
-    { credential, publicKey: key.publicKey });
+    { credential, publicKey: key.publicKey, credentialCheck: 'NOT_CHECKED' });
   return prepared.finish(sign(null, prepared.tbs, key.privateKey));
 }
 
@@ -52,7 +52,7 @@ const signatureB = signatureFor(credential, documentB, documentKey);
 const collisionSignature = signatureFor(collisionCredential, collisionDocument, holder);
 const sessionTranscript = encode([null, null, Buffer.alloc(32, 0x71)]);
 const holderPreparation = prepareHolderAuthentication(sessionTranscript,
-  { holderPublicKey: holder.publicKey });
+  { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
 const deviceSigned = holderPreparation.finish(sign(null, holderPreparation.tbs,
   holder.privateKey));
 const statusHeader = Buffer.from(JSON.stringify({ alg: 'ML-DSA-65',

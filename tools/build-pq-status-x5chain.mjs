@@ -36,7 +36,7 @@ const chainedStatusDER = statusCertificate(statusSigner, {}, intermediateName, i
 const documentSPKI = documentKey.publicKey.export({ type: 'spki', format: 'der' });
 const document = Buffer.from('CWT status token that names its own certificate.\n');
 const sessionTranscript = encode([null, null, Buffer.alloc(32, 96)]);
-const proof = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey });
+const proof = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
 const deviceSigned = proof.finish(sign(null, proof.tbs, holder.privateKey));
 function fixture(id, certificate, chain) {
   let credential = issueIssuerSigned({ namespaces: { [SIGNING_NAMESPACE]: {
@@ -52,7 +52,7 @@ function fixture(id, certificate, chain) {
     decoded.get('issuerAuth')[1].set(33, [certificate, ...chain]);
     credential = encode(decoded);
   }
-  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey });
+  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   return { id, certificate: hex(certificate), credential: hex(credential),
     signature: hex(prepared.finish(sign(null, prepared.tbs, documentKey.privateKey))) };
 }

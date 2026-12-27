@@ -35,6 +35,7 @@ for (const row of vectors.cases) test('holder preparation snapshot: ' + row.id, 
   let result;
   try {
     const prepared = prepareHolderAuthentication(selected, {
+      credentialCheck: 'NOT_CHECKED',
       get holderPublicKey() {
         optionReads.push('holderPublicKey');
         if (row.getterMutation === 'restore-signed-transcript') originalTranscript.copy(selected);

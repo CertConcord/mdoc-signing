@@ -2,6 +2,74 @@
 
 Each section describes one public snapshot, newest first, and lists what a consumer sees.
 
+## Draft 01 snapshot: a stated choice about the check before signing
+
+- This change is not compatible: `prepareDocumentSignature` and `prepareHolderAuthentication` now need the option `credentialCheck`. To keep the earlier behavior, add `credentialCheck: 'NOT_CHECKED'` to each call. Every result and every byte is then as before. To check the credential before a key signs, give the object that sections 6 and 7 of the draft describe.
+- A call without the option, or with `undefined`, is `INVALID` with the new reason `MDOC_CREDENTIAL_CHECK_REQUIRED`. Before, it returned bytes to sign and nothing said that the credential was not checked. An input that was refused before keeps its earlier reason. Every other value that is not a check stays `MDOC_CREDENTIAL_CHECK_OPTION`.
+- `approvedDocument` still needs the check: with `NOT_CHECKED` it is `MDOC_APPROVED_DOCUMENT_OPTION`.
+- The time to read the critical labels of issuerAuth, and the namespaces of `keyAuthorizations`, now grows with their number and not with its square. A credential with very many critical labels could take many seconds to refuse, before its signature was verified. No result changes. A caller should still limit the size of its input.
+- `superseded.json` lists every expectation in the saved vectors that a later change replaced, with the array and the identifier of the case, the earlier result, the result now and the section of this file. It has four entries, all for `pqc-issuer-certificate-headers.json`. The vectors keep their bytes: a program that replays them should take the result from this list.
+
+## Draft 01 snapshot: the form of certificate extensions
+
+- Some certificates that were accepted are now `INVALID`. The values of subjectKeyIdentifier, authorityKeyIdentifier, subjectAltName, nameConstraints, cRLDistributionPoints and extendedKeyUsage must have the outer form that RFC 5280 gives them, critical or not. A malformed value was ignored in the document issuer certificate and the status certificate when it was not critical. In an intermediate or a trust point the X.509 library refused some of these values and accepted others: octets after the value, lengths that are not DER, and empty lists. The rule also covers the trust point that the MSO names.
+- Of 10472 public CA certificates that were examined, 5 have an empty list that is now refused, 4 in subjectAltName and 1 in nameConstraints. All 5 have RSA keys, which the ML-DSA profiles do not accept.
+- A cRLDistributionPoints entry without distributionPoint and cRLIssuer is refused, and so is an authorityKeyIdentifier with only one of authorityCertIssuer and authorityCertSerialNumber.
+- When such an extension is critical, or the certificate also has another critical extension that is not processed, the result changes from `UNSUPPORTED` to `INVALID`.
+- The certificate is checked before the status. When a status token proves a revocation and one of these certificates is on its path, a direct call of a status entry returns `INVALID` in place of `REVOKED`. The complete entries stay `INVALID`, but the reason changes from `MDOC_STATUS_REVOKED` to `MDOC_PQC_TRUST_PATH` or `MDOC_STATUS_INVALID`. Such a result does not say whether the credential is revoked: a caller must not treat it as not revoked, and must not replace a known `REVOKED` with it.
+- `issueIssuerSigned` and `prepareIssuerSigned` refuse these certificates, also without `certificateChain` and `profileID`, and also as `certificate` in `statusList` or `identifierList`: calls that were accepted are now refused. For example, issuance signed a credential for an issuer certificate with an empty cRLDistributionPoints. `credentialCheck` and `readCertifiedKeys` refuse them too.
+- An intermediate, a trust point or a trust anchor with a malformed proxyCertInfo, nsCertType or RFC 3779 extension is `INVALID`, as before, because the X.509 library does not call it a CA. The draft now states this, and which extensions of the trust anchor can have this effect.
+- The entries that pin one certificate do not apply the rule. The draft now states that a caller of these entries applies the noRevAvail rule itself.
+- `pqc-extension-forms.json` holds the cases.
+
+## Draft 01 snapshot: path constraints that are not critical
+
+- A credential under an intermediate CA with nameConstraints, policyConstraints or inhibitAnyPolicy that is not critical is no longer `VALID`. The result is `UNSUPPORTED` with the new code `MDOC_CERTIFICATE_PATH_CONSTRAINT_UNSUPPORTED`. This component does not process these extensions, and before it ignored them when they were not critical. RFC 5280 applies them whenever they are present. The same holds for policyConstraints in the document issuer certificate.
+- The same extensions in the trust point that the MSO names, and policyConstraints in the status certificate, give `UNSUPPORTED` with `MDOC_STATUS_UNSUPPORTED`.
+- What the extension permits or excludes is not evaluated, so a nameConstraints that permits every name below it has this result too. It does not mean that the certificate is wrong.
+- The constraint is reported last. A result that was `INVALID`, a proved revocation included, or `UNSUPPORTED` stays. An `INDETERMINATE` result becomes `UNSUPPORTED` when a path with the constraint was read.
+- The status entries return the new member `unprocessedConstraint` with such an `UNSUPPORTED`. Its value is the status without the constraint. It is not a result: a caller must not accept a credential because it is `GOOD`, and cannot conclude from it that the credential is not revoked. An adapter for `resolveStatus` passes the whole result on. Without the member, the complete entries stop at `UNSUPPORTED` and do not report a later fault, such as a wrong document signature.
+- `issueIssuerSigned` and `prepareIssuerSigned` with `certificateChain` or `profileID`, `credentialCheck` and `readCertifiedKeys` refuse these certificates: calls that were accepted are now refused. Without `certificateChain` and without `profileID`, issuance does not check this, and it does not check the trust point that it writes.
+- nameConstraints and inhibitAnyPolicy that are not critical stay accepted in a leaf, and so do certificatePolicies and policyMappings in any certificate. A path constraint in the trust anchor has no effect, and the entries that pin one certificate do not apply the rule.
+- `pqc-path-constraints.json` holds the cases.
+
+## Draft 01 snapshot: empty names in certificates
+
+- Some certificates that were accepted are now `INVALID`. RFC 5280 requires an issuer name, and a subject name of a CA, that is not empty. An empty name in a CA certificate and in the issuer field below it was accepted, because the two were equal. A leaf with an empty subject is now refused too, unless it has a critical subjectAltName. The rule covers the document issuer certificate, the intermediates, the status certificate and the trust point that the MSO names.
+- A name that has a part without an attribute is refused in the same way. Two names that differed only in such a part were taken as equal. The form of a name is still not checked.
+- When such a certificate also has a critical extension that is not processed, the result changes from `UNSUPPORTED` to `INVALID`. A leaf with an empty subject and a critical subjectAltName stays `UNSUPPORTED`.
+- `issueIssuerSigned` and `prepareIssuerSigned` refuse these certificates, also without `certificateChain` and `profileID`: calls that were accepted are now refused.
+- The rule does not depend on the algorithm. Issuance accepted an ES256 certificate with an empty name as `certificate` in `statusList` or `identifierList`; it now gives `INVALID` with `MDOC_CERTIFICATE_ENCODING`. The status entries refuse every ES256 trust point, as before.
+- When a status token proves a revocation and one of these certificates is on its path, a direct call of a status entry returns `INVALID` in place of `REVOKED`. The complete entries stay `INVALID`, with the reason of the certificate. Such a result does not say whether the credential is revoked: a caller must not treat it as not revoked, and must not replace a known `REVOKED` with it.
+- The entries that pin one certificate do not apply the rule.
+- `pqc-empty-names.json` holds the cases.
+
+## Draft 01 snapshot: algorithm identifiers of ML-DSA certificates
+
+- Some certificates that were accepted are now `INVALID`. RFC 9881 permits no parameters in the signature algorithm of an ML-DSA certificate. A certificate with NULL or another value in both fields that name this algorithm was accepted. The rule covers the document issuer certificate, the intermediates, the status certificate and the trust point that the MSO names. The two fields must also be equal. The complete entries already refused a certificate with different fields, except for a trust point. Issuance, and a direct call of a status entry for a list that the document issuer signs, accepted some of them and now refuse them.
+- When such a certificate also has a critical extension that is not processed, the result changes from `UNSUPPORTED` to `INVALID`.
+- `issueIssuerSigned` and `prepareIssuerSigned` refuse these certificates, also without `certificateChain` and `profileID`: calls that were accepted are now refused.
+- When a status token proves a revocation and one of these certificates is on its path, a direct call of a status entry returns `INVALID` in place of `REVOKED`. The complete entries stay `INVALID`, with the reason of the certificate. Such a result does not say whether the credential is revoked: a caller must not treat it as not revoked, and must not replace a known `REVOKED` with it.
+- A certificate whose public key algorithm has parameters was refused before, but some entries threw an error without a reason code. They now give `INVALID` with `MDOC_CERTIFICATE`. The complete entries give this reason in place of `MDOC_MALFORMED`.
+- The two signature algorithm fields of the trust anchor are not read, and the entries that pin one certificate do not apply the rule. Certificates with an ES256 signature are not affected.
+- `pqc-algorithm-parameters.json` holds the cases.
+
+## Draft 01 snapshot: certificates with noRevAvail
+
+- Some certificates that were accepted are now `INVALID`. RFC 9608 does not permit noRevAvail in a CA certificate, or together with CRL Distribution Points, Freshest CRL or an OCSP location in Authority Information Access. Before, the complete entries and the status entries ignored a noRevAvail that is not critical. The rule covers the document issuer certificate, the intermediates, the status certificate and the trust point that the MSO names. A noRevAvail value that is not NULL, and an Authority Information Access beside noRevAvail that cannot be read or has no entry, are refused too.
+- When such a certificate also has a critical extension that is not processed, or its noRevAvail is critical, the result changes from `UNSUPPORTED` to `INVALID`.
+- `issueIssuerSigned` and `prepareIssuerSigned` refuse these certificates with `INVALID`, also without `certificateChain` and `profileID`: calls that were accepted are now refused. The complete entries would refuse the credential.
+- When a status token proves a revocation and one of these certificates is on its path, a direct call of a status entry returns `INVALID` in place of `REVOKED`. The complete entries stay `INVALID`, with the reason of the certificate. Such a result does not say whether the credential is revoked: a caller must not treat it as not revoked, and must not replace a known `REVOKED` with it.
+- The reason codes are the existing ones. The trust anchor and the entries that pin one certificate are not affected. A leaf with noRevAvail alone stays accepted.
+- `pqc-no-revocation-available.json` holds the cases.
+
+## Draft 01 snapshot: the order of checks
+
+- One sentence of the draft is corrected. It said that `MDOC_HOLDER_APPROVAL_MODE` precedes the checks of the credential. The byte type and the size limit of the inputs come first, and the mode precedes every other check of the credential. An input above 8 MiB with an unsupported mode is therefore `INVALID` (`CBOR_SIZE`) and not `UNSUPPORTED`. The code does not change, and both results refuse the input.
+- The draft now states orders that it left open; no result changes. An unknown MSO version is reported before a missing member, and an unknown digest before a wrong `docType`. At issuance, a reused key in the chain is reported before an unprocessed critical extension. `verifyHolderAuthentication` reports a profile ID that differs from the signed claim before an unknown one. Device claims that are not selected are reported before `deviceAuth` is checked, and a wrong holder signature before a further label in its protected header, also with a `MISSING` status.
+- The draft also says that every entry fixes the classical deadlines before it calls a callback.
+- `pqc-check-order.json` holds the cases with signed inputs.
+
 ## Draft 01 snapshot: compressed status lists with distances beyond the declared window
 
 - More status lists are accepted. A zlib header declares a window size, and a match can have a longer distance. Before, `verifyPqStatusToken`, `verifyPqStatusCwt` and the historical ES256 reader `verifyLegacyStatusToken` accepted or refused such a list depending on the place of the match in the decompressed list. Now the declared window does not limit the distance. A correctly signed list that was `INVALID` for this reason is now read, and the result is that of its entry, such as `GOOD` or `REVOKED`.

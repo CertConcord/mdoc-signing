@@ -14,7 +14,7 @@ const largeLabel = 9007199254740993n;
 const options = requiredProtectedHeaders => ({ credential, publicKey, requiredProtectedHeaders });
 
 test('document preparation accepts an application-selected large integer critical label', () => {
-  const prepared = prepareDocumentSignature(document, options(new Map([[largeLabel, 'application-intent']])));
+  const prepared = prepareDocumentSignature(document, { ...options(new Map([[largeLabel, 'application-intent']])), credentialCheck: 'NOT_CHECKED' });
   const input = decode(prepared.tbs);
   const headers = decode(input[1]);
   assert.equal(headers.get(largeLabel), 'application-intent');
@@ -24,7 +24,7 @@ test('document preparation accepts an application-selected large integer critica
 
 for (const label of [-18446744073709551616n, 18446744073709551615n])
   test(`document preparation accepts CBOR integer boundary ${label}`, () => {
-    const prepared = prepareDocumentSignature(document, options(new Map([[label, 'boundary-intent']])));
+    const prepared = prepareDocumentSignature(document, { ...options(new Map([[label, 'boundary-intent']])), credentialCheck: 'NOT_CHECKED' });
     const headers = decode(decode(prepared.tbs)[1]);
     assert.equal(headers.get(label), 'boundary-intent');
     assert.deepEqual(headers.get(2), [CREDENTIAL_HEADER, label]);
@@ -74,8 +74,8 @@ test('reused iterator entry preserves two distinct application labels', () => {
     }
     [Symbol.iterator]() { return this.entries(); }
   }
-  const expected = prepareDocumentSignature(document, options(new Map(entries)));
-  const actual = prepareDocumentSignature(document, options(new ReusedEntryHeaders(entries)));
+  const expected = prepareDocumentSignature(document, { ...options(new Map(entries)), credentialCheck: 'NOT_CHECKED' });
+  const actual = prepareDocumentSignature(document, { ...options(new ReusedEntryHeaders(entries)), credentialCheck: 'NOT_CHECKED' });
   assert.deepEqual(actual.tbs, expected.tbs);
   assert.deepEqual(decode(decode(actual.tbs)[1]).get(2),
     [CREDENTIAL_HEADER, 'urn:example:first', 'urn:example:second']);
@@ -102,7 +102,7 @@ for (const vector of vectors.cases) test('serialized large critical label: ' + v
   const tbs = encode(['Signature1', cose[0], Buffer.alloc(0), vectorDocument]);
   assert.equal(verify(null, tbs, vectorKey, cose[3]), vector.nativeMath);
   if (vector.expected.overall === 'VALID') {
-    assert.deepEqual(prepareDocumentSignature(vectorDocument, vectorOptions).finish(cose[3]), signature);
+    assert.deepEqual(prepareDocumentSignature(vectorDocument, { ...vectorOptions, credentialCheck: 'NOT_CHECKED' }).finish(cose[3]), signature);
     assert.deepEqual(verifyDocumentSignature(signature, vectorDocument, vectorOptions).signature, cose[3]);
   } else assert.throws(() => verifyDocumentSignature(signature, vectorDocument, vectorOptions),
     { overall: vector.expected.overall, code: vector.expected.reason });

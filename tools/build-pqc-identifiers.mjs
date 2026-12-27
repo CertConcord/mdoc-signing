@@ -28,7 +28,7 @@ function signedCase(id, credentialID, overall, reason) {
   const credential = issueIssuerSigned({ namespaces: { [SIGNING_NAMESPACE]: claims(credentialID) },
     holderJWK: holder.publicKey.export({ format: 'jwk' }), certificate,
     privateKey: issuer.privateKey, signed: at, validFrom: at, validUntil: at + 3600 });
-  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey });
+  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   const signature = prepared.finish(sign(null, prepared.tbs, documentKey.privateKey));
   return { id, credential: hex(credential), signature: hex(signature),
     expected: { overall, ...(reason ? { reason } : {}) } };

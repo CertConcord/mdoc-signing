@@ -36,7 +36,7 @@ const statusDER = statusLeaf(rootName, root);
 const documentSPKI = documentKey.publicKey.export({ type: 'spki', format: 'der' });
 const document = Buffer.from('MSO reference to an identifier list.\n');
 const sessionTranscript = encode([null, null, Buffer.alloc(32, 101)]);
-const proof = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey });
+const proof = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
 const deviceSigned = proof.finish(sign(null, proof.tbs, holder.privateKey));
 
 // The first bytes of these identifiers are not valid UTF-8, so both become one text.
@@ -62,7 +62,7 @@ function fixture(name, { chained = false, status, namespaceStatus } = {}) {
     auth[3] = sign(null, encode(['Signature1', auth[0], Buffer.alloc(0), auth[2]]), issuer.privateKey);
   }
   const credential = encode(issued);
-  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey });
+  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   fixtures.push({ id: name, certificate: hex(leaf), credential: hex(credential),
     signature: hex(prepared.finish(sign(null, prepared.tbs, documentKey.privateKey))) });
 }

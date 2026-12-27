@@ -25,7 +25,7 @@ const selectedURI = 'https://issuer.example/pq/status/uri';
 const statusIssuer = 'https://status.example/pq/signer';
 const document = Buffer.from('Post-quantum status URI form fixture.\n');
 const sessionTranscript = encode([null, null, Buffer.alloc(32, 91)]);
-const holderPreparation = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey });
+const holderPreparation = prepareHolderAuthentication(sessionTranscript, { holderPublicKey: holder.publicKey, credentialCheck: 'NOT_CHECKED' });
 const deviceSigned = holderPreparation.finish(sign(null, holderPreparation.tbs, holder.privateKey));
 const spki = documentKey.publicKey.export({ type: 'spki', format: 'der' });
 const mint = statusURI => {
@@ -36,7 +36,7 @@ const mint = statusURI => {
   const credential = issueIssuerSigned({ namespaces: { [SIGNING_NAMESPACE]: claims },
     holderJWK: holder.publicKey.export({ format: 'jwk' }), certificate,
     privateKey: issuer.privateKey, signed: at, validFrom: at, validUntil: at + 3600 });
-  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey });
+  const prepared = prepareDocumentSignature(document, { credential, publicKey: documentKey.publicKey, credentialCheck: 'NOT_CHECKED' });
   const signature = prepared.finish(sign(null, prepared.tbs, documentKey.privateKey));
   return { credential: hex(credential), signature: hex(signature) };
 };

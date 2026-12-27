@@ -9,7 +9,7 @@ const document = Buffer.from('PQ document map-order fixture.\n');
 const credential = Buffer.from('Opaque document-primitive credential.\n');
 const requiredProtectedHeaders = new Map([[100, 'hundred'], [-1, 'minus-one']]);
 const options = { credential, publicKey, requiredProtectedHeaders };
-const prepared = prepareDocumentSignature(document, options);
+const prepared = prepareDocumentSignature(document, { ...options, credentialCheck: 'NOT_CHECKED' });
 const selected = prepared.finish(sign(null, prepared.tbs, privateKey));
 const selectedHeaders = decode(decode(selected)[0]);
 if (JSON.stringify(selectedHeaders.get(2)) !== JSON.stringify([CREDENTIAL_HEADER, 100, -1]))

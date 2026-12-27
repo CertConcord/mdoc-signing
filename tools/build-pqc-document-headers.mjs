@@ -12,7 +12,7 @@ const required = new Map([
   ['urn:example:a', Buffer.from('application-intent')],
 ]);
 const options = { credential, publicKey: keys.publicKey, requiredProtectedHeaders: required };
-const prepared = prepareDocumentSignature(document, options);
+const prepared = prepareDocumentSignature(document, { ...options, credentialCheck: 'NOT_CHECKED' });
 const valid = prepared.finish(sign(null, prepared.tbs, keys.privateKey));
 const validHeaders = decode(decode(valid)[0]);
 if (JSON.stringify(validHeaders.get(2)) !== JSON.stringify([

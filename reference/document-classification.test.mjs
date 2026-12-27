@@ -30,7 +30,7 @@ for (const vector of vectors.cases) test('serialized detached result: ' + vector
         { code: 'MDOC_DOCUMENT_ALGORITHM', overall: 'UNSUPPORTED' });
       return;
     }
-    const prepared = prepareDocumentSignature(document, options);
+    const prepared = prepareDocumentSignature(document, { ...options, credentialCheck: 'NOT_CHECKED' });
     assert.equal(prepared.algorithm, selected.algorithm);
     assert.deepEqual(prepared.tbs, tbs);
     assert.deepEqual(prepared.finish(value[3]), signature);

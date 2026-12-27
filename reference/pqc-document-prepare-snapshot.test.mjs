@@ -63,7 +63,7 @@ for (const row of vectors.cases) test('document preparation snapshot: ' + row.id
     iterations++;
     mutate(row.mutateDuringHeaderIteration ?? []);
   });
-  const selectedOptions = { credential, publicKey,
+  const selectedOptions = { credential, publicKey, credentialCheck: 'NOT_CHECKED',
     get requiredProtectedHeaders() {
       getterReads++;
       mutate(row.mutateDuringHeaderGetter ?? []);

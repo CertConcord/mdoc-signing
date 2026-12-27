@@ -40,14 +40,14 @@ const holder = (value, options = {}) => () =>
   verifyHolderAuthentication(control, value, { certificate, issuerKey, at: base.at, sessionTranscript: session, ...options });
 refuses('a credential that is an object', 'INVALID', 'MDOC_HOLDER_BYTES', holder({ length: 1 }));
 refuses('an unknown historical mode for the holder proof', 'UNSUPPORTED', 'MDOC_HISTORICAL_S2_MODE', holder(credential, { historicalS2: 'other' }));
-const prepare = options => prepareHolderAuthentication(session, { holderPublicKey: signer.publicKey, ...options });
+const prepare = options => prepareHolderAuthentication(session, { holderPublicKey: signer.publicKey, ...options, credentialCheck: 'NOT_CHECKED' });
 for (const docType of ['', null]) refuses('docType ' + JSON.stringify(docType), 'INVALID', 'MDOC_HOLDER_DOCTYPE', () => prepare({ docType }));
 refuses('an ML-DSA-44 holder key', 'INVALID', 'MDOC_HOLDER_KEY', () => prepare({ holderPublicKey: small.publicKey }));
 const signs = prepared => sign(null, prepared.tbs, signer.privateKey);
 refuses('a holder signature that is an array', 'INVALID', 'MDOC_HOLDER_SIGNATURE', () => {
   const prepared = prepare(); prepared.finish([...signs(prepared)]); });
 refuses('a document signature that is an array', 'INVALID', 'MDOC_DOCUMENT_SIGNATURE', () => {
-  const prepared = prepareDocumentSignature(document, { credential, publicKey: signer.publicKey }); prepared.finish([...signs(prepared)]); });
+  const prepared = prepareDocumentSignature(document, { credential, publicKey: signer.publicKey, credentialCheck: 'NOT_CHECKED' }); prepared.finish([...signs(prepared)]); });
 refuses('no credential for a document signature', 'INVALID', 'MDOC_DOCUMENT_BYTES',
   () => verifyDocumentSignature(signature, document, { publicKey }));
 refuses('a P-384 document key', 'UNSUPPORTED', 'MDOC_DOCUMENT_ALGORITHM', () => verifyDocumentSignature(signature, document,
