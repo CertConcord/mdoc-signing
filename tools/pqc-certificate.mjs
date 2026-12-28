@@ -90,8 +90,9 @@ export function syntheticPqcCertificate({ subjectKey, signerKey, subject, issuer
   extendedKeyUsage = '1.0.18013.5.1.2', extensions: selectedExtensions, extensionsTag = 0xa3, signedAlgorithm, outerAlgorithm, keyAlgorithm,
   uniqueIdentifiers = Buffer.alloc(0), generalizedTime = false }) {
   const signerOid = signatureOids[signerKey.asymmetricKeyType];
-  if (!signerOid || !['ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'].includes(subjectKey.asymmetricKeyType))
-    throw new Error('Synthetic certificate requires ML-DSA keys and an ML-DSA-65 or ML-DSA-87 signer');
+  // A classical subject key is for certificates that a verifier or an issuer refuses. The signer is always ML-DSA.
+  if (!signerOid || !['ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87', 'ec', 'rsa', 'ed25519'].includes(subjectKey.asymmetricKeyType))
+    throw new Error('Synthetic certificate requires a known subject key and an ML-DSA-65 or ML-DSA-87 signer');
   const signatureAlgorithm = seq(oid(signerOid));
   const extensions = selectedExtensions ?? [
     extension('2.5.29.19', ca ? seq(bool(true)) : seq()),

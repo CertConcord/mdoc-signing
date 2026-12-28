@@ -43,7 +43,7 @@ REASONS = {
     'MDOC_DEVICE_NAMESPACES_UNSUPPORTED': {'HEXT'},
     'MDOC_OPENID4VP_SESSION': {'OID'},
     'MDOC_MSO_EXTENSION_UNSUPPORTED': {'MEXT'},
-    'MDOC_FIELDS': {'MEXT', 'ITEM', 'CRED'},  # a missing or wrongly labelled member of one of these maps
+    'MDOC_FIELDS': {'MEXT', 'ITEM', 'CRED', 'MSO'},  # a missing or wrongly labelled member of one of these maps
     **dict.fromkeys(['CBOR_NONMINIMAL', 'CBOR_INDEFINITE', 'CBOR_LIMIT', 'CBOR_TRUNCATED', 'CBOR_LENGTH',
                      'CBOR_TRAILING'], {'CBOR'}),
     **dict.fromkeys(['CBOR_MAP_KEY', 'CBOR_DUPLICATE', 'CBOR_TEXT'], {'CBOR', 'ENC'}),
@@ -52,6 +52,10 @@ REASONS = {
     'COSE_CRITICAL_UNSUPPORTED': {'ICAP'},
     'COSE_HEADERS': {'ICOSE', 'SCOSE'},
     'COSE_KEY': {'DKEY'},
+    'CBOR_EMBEDDED': {'ICOSE'},
+    'MDOC_CERTIFICATE_BINDING_REQUIRED': {'ICERT'},
+    'MDOC_DIGEST_UNSUPPORTED': {'MSO'},
+    'MDOC_HOLDER_HEADERS': {'HCOSE'},
     'CBOR_FIELD_1': {'DKEY', 'MSO'},  # deviceKey that is not a map
     'CBOR_FIELD_-1': {'DKEY'},
     'MDOC_CAPABILITY_STRUCTURE': {'MSO'},
@@ -75,6 +79,7 @@ REASONS = {
     'MDOC_ISSUER_AUTH': {'ICOSE'},
     'MDOC_ISSUER_ITEM_EXTENSION_UNSUPPORTED': {'ITEM'},
     'MDOC_ISSUER_KEY': {'IALG'},
+    'MDOC_ISSUER_KEY_UNSUPPORTED': {'IALG'},
     'MDOC_ISSUER_PIN': {'ICERT'},
     'MDOC_ITEM': {'ITEM'},
     'MDOC_NAMESPACE': {'ITEM', 'FULL'},
@@ -90,8 +95,21 @@ OUTSIDE = {
     'MDOC_STATUS_UNAVAILABLE',
     'DOCUMENT_INDEPENDENT_PQ_KEY', 'MDOC_CERTIFICATE', 'MDOC_CERTIFICATE_ENCODING',
     'MDOC_CERTIFICATE_VALIDITY', 'MDOC_EXPIRED', 'MDOC_IDENTIFIER', 'MDOC_IDENTIFIER_REUSED',
+    'MDOC_HOLDER_PROFILE', 'MDOC_HOLDER_PROFILE_UNSUPPORTED',
     'MDOC_KEY_MODE', 'MDOC_LEGACY_AUTHENTICATION_REQUIRED', 'MDOC_PURPOSE', 'MDOC_STATUS_REFERENCE_MODE',
     'MDOC_STATUS_STALE', 'MDOC_STATUS_TRUST_POINT_MODE', 'MDOC_TIME', 'MDOC_UPDATE_TIME',
+}
+
+# Cases with two faults. The reader judges only whether the saved reason is one of them. That it is the one reported
+# first is a result of its own, with the name "order", and this reader does not judge it.
+ORDER = {
+    *('pqc-check-order-' + name for name in (
+        'version-missing-member', 'digest-document-type', 'thumbprint-payload', 'extension-validity-label',
+        'extension-key-info-label', 'item-extension-item-label', 'holder-signature-header',
+        'presentation-signature-header', 'presentation-missing-signature-header', 'presentation-missing-signature-only',
+        'presentation-missing-header-only', 'holder-claims-device-auth', 'presentation-claims-device-auth')),
+    *('pqc-closed-form-binding-none-and-' + name for name in (
+        'wrong-signature', 'critical', 'extension', 'status-member', 'revoked', 'key-id')),
 }
 
 # Cases whose reason code this reader judges elsewhere, but for another input than bytes and signatures.
@@ -242,14 +260,15 @@ def run_document(reader, data, signature):
 FIRST = ['pqc-base', 'pqc-document-hash-envelope', 'pqc-holder-approval', 'pqc-profile-87',
          'pqc-document-headers', 'pqc-openid4vp-session']
 SECOND = ['cbor-boundaries', 'cbor-encode-map-keys', 'cbor-text', 'holder-prepare-snapshot',
-          'pqc-comparison-sides', 'pqc-credential-boundaries', 'pqc-credential-conditions',
+          'pqc-check-order', 'pqc-closed-forms', 'pqc-comparison-sides',
+          'pqc-credential-boundaries', 'pqc-credential-conditions',
           'pqc-credential-forms', 'pqc-device-key-algorithm', 'pqc-device-key-kid', 'pqc-device-response',
           'pqc-device-response-rules', 'pqc-document-large-critical', 'pqc-document-map-order',
           'pqc-document-preparation', 'pqc-holder-document-relation', 'pqc-holder-parameter-set',
           'pqc-holder-preparation', 'pqc-identifiers', 'pqc-issuer-certificate-headers',
           'pqc-issuer-headers', 'pqc-issuer-items', 'pqc-mso-extensions', 'pqc-openid4vp-flow',
           'pqc-openid4vp-transaction', 'pqc-presented-document', 'pqc-refused-credentials',
-          'pqc-refused-proofs']
+          'pqc-refused-proofs', 'pqc-value-forms']
 VALID = {'overall': 'VALID'}
 h = bytes.fromhex
 
@@ -325,19 +344,40 @@ def credentials(reader, data):
     base = data['base']
     for case in data['cases']:
         entry = case.get('entry', 'credential')
-        if entry not in ('issuer', 'credential', 'presentation', 'approval', 'document', 'holder'):
+        if entry == 'session':
+            saved = {'transcript': h(case['sessionTranscript'])} if 'sessionTranscript' in case else {}
+            yield case['id'], entry, case['expected'], run_transcript(reader, {'request': case['request'], **saved})
+            continue
+        if entry not in ('issuer', 'credential', 'presentation', 'approval', 'document', 'holder', 'inspect', 'detached'):
             yield case['id'], entry, case['expected'], None
             continue
         merged, options = {**base, **case}, case.get('options', {})
         args = {'credential': h(merged['credential']), 'partial': case.get('allowPartial', False),
                 'certificate': h(data['certificates'][case.get('certificate', 'leaf')]),
-                'profile': None if entry == 'issuer' else case.get('profileID', options.get('profileID', V3)),
+                'profile': None if entry in ('issuer', 'inspect') else case.get('profileID', options.get('profileID', V3)),
                 'doc_type': case.get('docType', reader.SIGNER_NS), 'approval': entry == 'approval'}
         if 'signature' in case:  # in the comparison sides the entry "document" is always the envelope
             args.update(signature=h(case['signature']), document=h(merged['document']), envelope=entry == 'document')
         if 'deviceSigned' in case:
             args.update(device_signed=h(case['deviceSigned']), transcript=h(merged['sessionTranscript']))
         yield case['id'], entry, case['expected'], one(reader, **args)
+
+
+def check_order(reader, data):
+    """Only whether the saved reason is one of the faults, not which check comes first."""
+    base = data['base']
+    for case in data['cases']:
+        kind, merged = case['kind'], {**base, **case}
+        if kind not in ('credential', 'holder', 'presentation'):
+            yield case['id'], kind, case['expected'], None
+            continue
+        args = {'credential': h(merged['credential']), 'certificate': h(base['certificate']),
+                'profile': case.get('options', {}).get('profileID', V3)}
+        if kind != 'credential':
+            args.update(device_signed=h(merged['deviceSigned']), transcript=h(merged['sessionTranscript']))
+        if kind == 'presentation':
+            args.update(signature=h(base['signature']), document=h(base['document']))
+        yield case['id'], kind, case['expected'], one(reader, **args)
 
 
 def signed_cases(reader, data):
@@ -559,6 +599,8 @@ RUNS = {
     'pqc-issuer-headers': issuer_headers, 'pqc-openid4vp-flow': openid4vp_flow,
     'pqc-openid4vp-transaction': openid4vp_transaction, 'pqc-presented-document': presented_document,
     'pqc-refused-proofs': refused_proofs,
+    'pqc-check-order': check_order, 'pqc-closed-forms': credentials,
+    'pqc-value-forms': credentials,
     'pqc-comparison-sides': credentials, 'pqc-credential-boundaries': credentials,
     'pqc-credential-conditions': credentials, 'pqc-credential-forms': credentials,
     'pqc-refused-credentials': credentials, 'pqc-device-response-rules': device_response,
@@ -574,6 +616,8 @@ def run_second(reader):
     for name in SECOND:
         for case, entry, expected, failed in RUNS[name](reader, load(name)):
             yield name, case, entry, expected, failed
+            if case in ORDER:
+                yield name, case, 'order', expected, None
 
 
 def run_all(reader):

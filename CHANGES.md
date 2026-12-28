@@ -2,6 +2,25 @@
 
 Each section describes one public snapshot, newest first, and lists what a consumer sees.
 
+## Draft 01 snapshot: elliptic curve keys without a public point
+
+- An elliptic curve key whose point is the point at infinity is now `INVALID`, on any curve. In a certificate the reason is `MDOC_CERTIFICATE`, also for the trust anchor and for each certificate in `x5chain` of a complete v3 entry. In the claim `signing_key` the reason is `MDOC_DOCUMENT_KEY`.
+- `verifyDocumentSignature` and the historical v2 status verifier accepted such a key before. A caller that takes `publicKey` from another party, and not from a verified credential, should update.
+- `issueIssuerSigned` and `prepareIssuerSigned` refuse such a certificate as `certificate` in `statusList` or `identifierList`: calls that were accepted are now refused.
+- ML-DSA keys are not affected. No vector changes.
+
+## Draft 01 snapshot: values of another type and times out of order
+
+- No result changes. Only cases with ES256 held some rules that also apply to ML-DSA credentials. `pqc-value-forms.json` now holds them with ML-DSA signatures: a critical list, an MSO version, a digest algorithm, a document signature `alg` or a `signing_key` of another CBOR type, a date or an hour that does not exist, `signed` after `validFrom`, and an empty validity period. An issuer certificate with an RSA, P-384 or Ed25519 key is `UNSUPPORTED`.
+- Tests hold that the evaluation time is an integer that is not negative, and that issuance refuses a P-256 issuer certificate and a P-256 holder key.
+- The second reader now also reads this file. It does not judge the dates and times.
+
+## Draft 01 snapshot: closed forms and an issuer certificate that is not bound
+
+- No result changes. The draft now names `MDOC_CERTIFICATE_BINDING_REQUIRED`, the reason for a credential whose issuer signature covers its certificate neither with `x5t` nor with a protected `x5chain`. It also states which checks come before this result. The status comes after it, so the result does not say whether the credential is revoked.
+- `pqc-closed-forms.json` holds such credentials for both ML-DSA profiles, alone and beside another fault. Other cases have one member, label or octet more or less than a form has, or a pinned certificate or a key identifier that does not match. They also show that `.` and `~` are allowed in an OpenID4VP nonce, and that `/` and `}` are not.
+- The second reader now also reads this file and `pqc-check-order.json`. For a case with two faults it judges only whether the saved reason is one of them, not which one comes first.
+
 ## Draft 01 snapshot: a stated choice about the check before signing
 
 - This change is not compatible: `prepareDocumentSignature` and `prepareHolderAuthentication` now need the option `credentialCheck`. To keep the earlier behavior, add `credentialCheck: 'NOT_CHECKED'` to each call. Every result and every byte is then as before. To check the credential before a key signs, give the object that sections 6 and 7 of the draft describe.
