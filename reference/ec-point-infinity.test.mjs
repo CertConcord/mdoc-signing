@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createECDH, createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
-import { inspectIssuerSigned, NOT_CHECKED, prepareDocumentSignature, prepareIssuerSigned, readCertifiedKeys, SIGNING_NAMESPACE, verifyDocumentSignature, verifyIssuerSigned,
+import { inspectIssuerSigned, issueIssuerSigned, NOT_CHECKED, prepareDocumentSignature, prepareIssuerSigned, readCertifiedKeys, SIGNING_NAMESPACE, verifyDocumentSignature, verifyIssuerSigned,
   verifyIssuerSignedDeferred, verifyIssuerSignedForApproval, verifySigningCredential } from './base.mjs';
 import { coseKey, decode, embedded, encode, get, unembed } from './cbor.mjs';
 import { validationFailure } from './errors.mjs';
@@ -99,6 +99,7 @@ const leaf = bytes(pq.certificates[control.certificate]), root = bytes(pq.certif
 const holder = generateKeyPairSync('ml-dsa-65').publicKey;
 const prepare = changes => outcome(() => prepareIssuerSigned({ namespaces: new Map([['n', new Map([['c', 1]])]]), holderJWK: holder.export({ format: 'jwk' }),
   certificate: leaf, signed: at, validFrom: at, validUntil: at + 60, ...changes }));
+const identified = certificate => ({ identifierList: { uri: 'https://status.example/1', id: bytes('01'), certificate } });
 const listed = certificate => ({ statusList: { uri: 'https://status.example/1', idx: 0, certificate } });
 
 test('point at infinity: the runtime accepts a signature that needs no private key', () => {
@@ -113,6 +114,9 @@ test('point at infinity: the controls with a P-256 key', () => {
   assert.equal(status(certificate, es256), 'GOOD');
   assert.equal(status(certificate, unkeyed), 'INVALID');
   assert.deepEqual(prepare(listed(certificate)), { overall: 'VALID' });
+  assert.deepEqual(prepare(identified(certificate)), { overall: 'VALID' });
+  // This one is read, and does not certify the issuer.
+  assert.deepEqual(prepare({ certificateChain: [certificate] }), invalid('MDOC_CERTIFICATE_CHAIN'));
 });
 test('point at infinity: holder authentication with historical v2 evidence', () => {
   const run = (key, signs, deviceKey) => {
@@ -131,6 +135,29 @@ for (const [form, key] of Object.entries(forms)) test('point at infinity: a cert
   assert.equal(status(certificate, unkeyed), 'INVALID');
   assert.deepEqual(prepare({ certificate }), invalid('MDOC_CERTIFICATE'));
   assert.deepEqual(prepare(listed(certificate)), invalid('MDOC_CERTIFICATE'));
+  assert.deepEqual(prepare(identified(certificate)), invalid('MDOC_CERTIFICATE'));
+  assert.deepEqual(prepare({ certificateChain: [certificate] }), invalid('MDOC_CERTIFICATE'));
+});
+test('point at infinity: the private key of an issuer', () => {
+  const pair = generateKeyPairSync('ml-dsa-65'), issue = privateKey => outcome(() => issueIssuerSigned({ namespaces: new Map([['n', new Map([['c', 1]])]]),
+    holderJWK: holder.export({ format: 'jwk' }), certificate: leaf, signed: at, validFrom: at, validUntil: at + 60, privateKey }));
+  assert.deepEqual([issue(privateInfinity), issue(pair.privateKey), issue(good.privateKey)],
+    [invalid('MDOC_ISSUER_KEY'), invalid('MDOC_ISSUER_KEY'), { overall: 'UNSUPPORTED', reason: 'MDOC_ISSUER_ALGORITHM_UNSUPPORTED' }]);
+});
+test('point at infinity: a hash envelope', () => {
+  const { base: times, trust, documents, credentials, cases: envelopes } = load('pqc-document-hash-envelope');
+  const entry = envelopes.find(value => value.id === 'pqc-document-hash-envelope-v3'), { credential, profileID } = credentials[entry.credential];
+  const certificate = bytes(trust.profiles[profileID].certificate), document = bytes(documents[entry.document]);
+  const { claims } = verifyIssuerSigned(bytes(credential), { certificate, at: times.stateTime, issuerKey: new X509Certificate(certificate).publicKey });
+  const certified = createPublicKey({ key: claims.get(SIGNING_NAMESPACE).get('signing_key'), type: 'spki', format: 'der' });
+  const options = publicKey => ({ credential: bytes(credential), documentPayload: 'HASH_ENVELOPE', publicKey });
+  const check = publicKey => outcome(() => verifyDocumentSignature(bytes(entry.signature), document, options(publicKey)));
+  const ready = publicKey => outcome(() => prepareDocumentSignature(document, { ...options(publicKey), credentialCheck: NOT_CHECKED }));
+  for (const run of [check, ready]) {
+    assert.deepEqual(run(certified), { overall: 'VALID' });
+    // Every elliptic curve key has this result here.
+    for (const key of [infinity, privateInfinity, good.publicKey]) assert.deepEqual(run(key), { overall: 'UNSUPPORTED', reason: 'MDOC_DOCUMENT_ALGORITHM' });
+  }
 });
 test('point at infinity: the trust anchor and the credential check', () => {
   const certificate = certificateFor(forms['P-256']), pinned = { certificate: leaf, issuerKey: new X509Certificate(leaf).publicKey, trustAnchorCertificate: root };

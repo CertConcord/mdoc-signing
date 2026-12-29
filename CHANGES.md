@@ -1,6 +1,58 @@
 # Changes
 
-Each section describes one public snapshot, newest first, and lists what a consumer sees.
+The sections are in order, newest first, and list what a consumer sees. The heading names the draft. One public snapshot can bring several sections.
+
+## Draft 01 snapshot: selected namespace, status constraints and token numbers
+
+- Both holder checks read the profile from the selected signing namespace. The standalone holder entry takes the same `namespace` option as the document entry.
+- A status callback's `unprocessedConstraint` is kept and read once, even when the property is non-enumerable or inherited.
+- The post-quantum status JWT reader now refuses a number that is fractional but parses as an integer. The historical ES256 reader is unchanged. Exact integer spellings and numbers that do not round to integers keep their results.
+- The PQ status entries can report verified `iat`, `exp`, `ttl` and optional `nbf` with `reportTokenTimes: true`. Any other supplied value gives `INVALID`.
+
+## Draft 01 snapshot: what an unsupported result does not say
+
+- The draft now says for every `UNSUPPORTED` result that it is no statement that the credential is valid or not revoked. Do not accept the credential or replace a known `REVOKED` or `INVALID` with it.
+- The draft lists which results come before the issuer and status callbacks and which yield to a status other than `GOOD`, and says what an unsupported status leaves unchecked. `pqc-unsupported-order.json` is new and records the order in both complete v3 entries.
+- `readDeviceResponse` counts items as it reads them. The draft states when it reports `CBOR_LIMIT` or `CBOR_TRUNCATED`.
+- No result changes.
+
+## Draft 01 snapshot: classical holder keys and a post-quantum profile
+
+- An OKP or RSA holder key, or an EC2 key on another curve than P-256, is now `INVALID` (`MDOC_PQC_AUTHENTICATION_REQUIRED`) in every entry that reads a credential and selects a post-quantum profile. Before, it was `UNSUPPORTED` (`MDOC_DEVICE_KEY_UNSUPPORTED`), also when the credential was revoked, the trust anchor or the document signature was wrong, or the issuer was not authorized. `verifyHolderAuthentication` gives `MDOC_HOLDER_PQC_REQUIRED`, the reason code that it has for a P-256 key. Issuance does not change. Neither result accepts the credential.
+- `verifyIssuerSigned`, `inspectIssuerSigned` and the historical profiles still give `UNSUPPORTED`.
+- Neither result says whether the credential is revoked, because the status is not read. Do not replace a known `REVOKED` with either of them.
+- The place of the check does not change. A wrong issuer signature, an expired credential and a wrong item digest are still reported first.
+- `superseded.json` has two more entries: `pqc-issuer-check-order-device-key-curve-text` and `pqc-mso-extension-after-device-key-type`. Both were `UNSUPPORTED` in the entries with a profile.
+- `pqc-holder-key-types.json` is new, and the second reader also reads it. The second reader now has two rules for a holder key that is well-formed but not permitted, one for the entries without a profile and one for those with a profile.
+
+## Draft 01 snapshot: written forms of certificate times and algorithms
+
+- A certificate with a `notBefore` or `notAfter` that has a fraction of a second, an offset such as `+0000` in the place of `Z`, or no seconds is now malformed. RFC 5280 section 4.1.2.5 does not permit these forms. So is one with a time in the constructed form, or with a length in the validity field that is not DER. The fraction was dropped, so a certificate could be valid less than one second too early. Certificates that were accepted, or `UNSUPPORTED` for a key that is not implemented, are now `INVALID`: in the issuer path (`MDOC_PQC_TRUST_PATH`), in the status paths, and as issuer certificate, chain certificate or trust point at issuance (`MDOC_CERTIFICATE_ENCODING` or `MDOC_CERTIFICATE_CHAIN`).
+- The entries that pin one certificate, the entries for v2 evidence and a trust anchor with an implemented key do not have this rule.
+- A time with too many digits, which cannot be read, has the same result. At issuance the reason changes from `MDOC_CERTIFICATE_VALIDITY` to `MDOC_CERTIFICATE_ENCODING`, and a trust point with such a time is now refused.
+- When the document certificate or a certificate of the status path has such a time, a status that was `REVOKED` is now `INVALID`. `overall` stays `INVALID`. Do not replace a known `REVOKED` with it.
+- An OID in a signature algorithm field of a certificate must have a DER length, whatever the algorithm. A certificate of another algorithm with a longer length was accepted, for example as trust point, and is now `INVALID`. An ML-DSA OID with a longer length was not recognized, so a path with a trust anchor whose key is not implemented was `UNSUPPORTED` where the draft requires `INVALID`.
+- The draft now names the reason codes for a `signing_key` and a holder key of another algorithm. Their results do not change.
+- `pqc-certificate-forms.json` is new. No saved vector changes.
+
+## Draft 01 snapshot: certificate times that cannot be read
+
+- A `notBefore` or `notAfter` that cannot be read now fails each check of that time on every supported version of Node.js. With Node.js 24.15.0 the date of such a time is an arbitrary number, so the certificate could be accepted, and the result could differ between two calls. This holds for the issuer certificate, the intermediates, the trust anchor, the status certificates, the trust point and the certificate of a historical status token. Issuance still does not check the times of a trust point that it writes into a credential. The results on Node.js 24.22.3 do not change.
+- `pqc-certificate-times.json` is new.
+
+## Draft 01 snapshot: certificate keys of another algorithm
+
+- A certificate key of an algorithm that this component does not implement is now `UNSUPPORTED`, at each place where it was `INVALID` only for that reason, except in `verifyLegacyStatusToken` for historical v2 evidence, which keeps `INVALID`. This component implements ML-DSA-65, ML-DSA-87 and, for historical v2 evidence, P-256. It reads the algorithm from the certificate when Node.js cannot read the key.
+- In the document issuer certificate, ML-DSA-44, SLH-DSA, ML-KEM, an unknown algorithm, an unknown curve and an RSA key that cannot be read change from `INVALID` (`MDOC_ISSUER_KEY` or `MDOC_CERTIFICATE`) to `UNSUPPORTED` (`MDOC_ISSUER_KEY_UNSUPPORTED`). An intermediate or a trust anchor with such a key, or with an RSA key or another curve, changes from `INVALID` to `UNSUPPORTED` with the new code `MDOC_CERTIFICATE_KEY_UNSUPPORTED`. The status entries change from `INVALID` to `UNSUPPORTED`. When only the path of the document certificate has the key, they now return a proved `REVOKED`, and other faults of the status evidence stay `INVALID`.
+- What proves the input wrong stays `INVALID`: a malformed key of an implemented algorithm, and a signature that is named ML-DSA-65 or ML-DSA-87 under a key of another algorithm. For issuerAuth this is new for RSA, Ed25519 and other curves: with `alg` `-49` or `-50` the result changes from `UNSUPPORTED` to `INVALID` (`MDOC_ISSUER_ALGORITHM_MISMATCH`). For the keys that the item above names, the result stays `INVALID` and the reason is now `MDOC_ISSUER_ALGORITHM_MISMATCH` too.
+- The validity of the issuer certificate, the form of issuerAuth and the pinned certificate are now checked before the unsupported key. A credential that does not carry the pinned certificate is `INVALID` (`MDOC_ISSUER_PIN`) also when that certificate has an RSA key; it was `UNSUPPORTED`.
+- `issueIssuerSigned` and `prepareIssuerSigned` with an issuer certificate that has such a key change from `INVALID` (`MDOC_ISSUER_KEY` or `MDOC_CERTIFICATE`) to `UNSUPPORTED` (`MDOC_ISSUER_KEY_UNSUPPORTED`).
+- `issueIssuerSigned` and `prepareIssuerSigned` now refuse a trust point with a key that is not implemented, such as RSA, as `certificate` in `statusList` or `identifierList`: calls that were accepted are now refused. The status entries never accepted such a trust point.
+- `UNSUPPORTED` does not say that the credential is not revoked. A caller must not accept it, and must not replace a known `REVOKED` with it.
+- `pqc-certificate-keys.json` holds the cases. `superseded.json` has five more entries, for `pqc-refused-credentials.json` and `pqc-value-forms.json`.
+- In the second reader, a missing or wrongly labelled member, a certificate that the issuer signature does not cover and some other faults now have a rule of their own. It judges a detached signature with the document key of the vector file, and does not read the credential for it. An issuer item that it cannot read no longer hides the later items, or the document signature when `signing_key` can be read.
+- `pqc-issuer-check-order.json` is new. It holds credentials whose issuer algorithm is not that of the certificate key, a device key with a text curve, and faults in the headers of `issuerAuth`. No result of the reference changes. The second reader also reads this file.
+- The draft now says that the extension rules do not apply to a v2 credential, and that `authorizeIssuer` has to check the critical extensions of its certificates. The behavior is not new.
 
 ## Draft 01 snapshot: elliptic curve keys without a public point
 

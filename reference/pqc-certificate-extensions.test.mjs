@@ -188,10 +188,10 @@ test('ML-DSA keyUsage excludes encipherment and agreement bits, and keyCertSign 
   assert.equal(certificateRolesHold(leafPath(usage(2, 0x84))), false);
   for (const path of [leafPath(ee, usage(6, 0xc0)), leafPath(ee, usage(1, 0x82)), caPath(ca, usage(1, 0x06)),
     caPath(ca, usage(2, 0x84))]) assert.equal(certificateRolesHold(path), true);
-  // RFC 9881 covers ML-DSA subject keys only.
+  // RFC 9881 covers ML-DSA subject keys only. RFC 5280 forbids keyCertSign without cA for every key.
   const ec = generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ type: 'spki', format: 'der' });
-  for (const bits of [[3, 0x88], [2, 0x84]])
-    assert.equal(certificateRolesHold([certificate([ee, usage(...bits)], 'subject', 'issuer', ec)]), true);
+  for (const [bits, holds] of [[[3, 0x88], true], [[2, 0x84], false]])
+    assert.equal(certificateRolesHold([certificate([ee, usage(...bits)], 'subject', 'issuer', ec)]), holds);
 });
 
 test('pathLenConstraint counts only intermediates that are not self-issued', () => {

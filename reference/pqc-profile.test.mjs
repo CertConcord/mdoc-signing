@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createPublicKey, verify, X509Certificate } from 'node:crypto';
-import { BASE_PROFILE, evaluateSignedDocument, verifySignedDocument } from './base.mjs';
-import { verifyHolderAuthentication } from './holder-auth.mjs';
+import { BASE_PROFILE, evaluateSignedDocument, verifySignedDocument, verifySigningCredential } from './base.mjs';
+import { evaluatePresentedSignedDocument, verifyHolderAuthentication, verifyPresentedSignedDocument } from './holder-auth.mjs';
 import { verifyPqStatusToken } from './pq-status-token.mjs';
 import { coseJWK, decode, get, unembed } from './cbor.mjs';
 
@@ -95,6 +95,18 @@ test('complete PQ path binds issuer, holder, status and detached document proof'
   const deviceKey = get(get(mso, 'deviceKeyInfo'), 'deviceKey');
   assert.equal(deviceKey.get(1), 7); assert.equal(deviceKey.get(3), -49);
   assert.equal(deviceKey.get(-1).length, 1952);
+});
+
+test('the results of the complete entries hold data only', () => {
+  const vector = vectors.base, options = parameters(vector), credential = bytes(vector.credential);
+  const signed = [bytes(vector.document), bytes(vector.signature), credential], presented = [...signed, bytes(vector.deviceSigned), bytes(vector.sessionTranscript)];
+  for (const [name, value] of Object.entries({ credential: verifySigningCredential(credential, options),
+    document: verifySignedDocument(...signed, options), evaluated: evaluateSignedDocument(...signed, options),
+    presented: verifyPresentedSignedDocument(...presented, options), presentedEvaluated: evaluatePresentedSignedDocument(...presented, options) })) {
+    assert.equal(value.overall, 'VALID', name);
+    assert.deepEqual(Object.keys(value.pqPath), ['trustAnchorCertificate', 'path'], name);
+    assert.doesNotThrow(() => structuredClone(value), name);
+  }
 });
 
 test('historical v2 credential has no implicit classical fallback', () => {

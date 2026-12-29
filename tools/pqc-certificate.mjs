@@ -44,6 +44,8 @@ const flag = value => typeof value === 'number' ? [tlv(0x01, Buffer.from([value]
 const extension = (id, value, critical = true) => seq(oid(id), ...flag(critical), octet(value));
 // The DER of an AlgorithmIdentifier. `parameters` is DER too, so that a value that RFC 9881 does not permit can be written.
 export const algorithmIdentifier = (id, parameters = Buffer.alloc(0)) => seq(oid(id), parameters);
+// The DER of a SubjectPublicKeyInfo, for keys that the runtime cannot make. `key` is the content of the BIT STRING.
+export const subjectPublicKeyInfo = (algorithm, key) => seq(algorithm, bitString(key));
 const signatureOids = { 'ml-dsa-65': '2.16.840.1.101.3.4.3.18', 'ml-dsa-87': '2.16.840.1.101.3.4.3.19' };
 
 const keyUsageBit = bit => bitString(Buffer.from([0x80 >> bit]), 7 - bit);
@@ -83,23 +85,25 @@ export const certificateExtension = {
 };
 
 // `signedAlgorithm`, `outerAlgorithm` and `keyAlgorithm` replace one AlgorithmIdentifier each; the signature stays that of the signer key.
+// `subjectKeyInfo` replaces the DER of the subject key.
 // `subject` and `issuer` are text for one commonName, or the DER of a Name. `serial` is a number or the octets of the INTEGER.
 // `uniqueIdentifiers` is the DER of the fields before the extensions, and `generalizedTime` selects the encoding of both times.
 // `version` is the content of the version field, or null for no field. An empty `extensions` array gives no extensions field.
 export function syntheticPqcCertificate({ subjectKey, signerKey, subject, issuer, serial, at, ca, version = integer(2),
-  extendedKeyUsage = '1.0.18013.5.1.2', extensions: selectedExtensions, extensionsTag = 0xa3, signedAlgorithm, outerAlgorithm, keyAlgorithm,
+  extendedKeyUsage = '1.0.18013.5.1.2', extensions: selectedExtensions, extensionsTag = 0xa3, signedAlgorithm, outerAlgorithm, keyAlgorithm, subjectKeyInfo,
   uniqueIdentifiers = Buffer.alloc(0), generalizedTime = false }) {
   const signerOid = signatureOids[signerKey.asymmetricKeyType];
   // A classical subject key is for certificates that a verifier or an issuer refuses. The signer is always ML-DSA.
   if (!signerOid || !['ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87', 'ec', 'rsa', 'ed25519'].includes(subjectKey.asymmetricKeyType))
     throw new Error('Synthetic certificate requires a known subject key and an ML-DSA-65 or ML-DSA-87 signer');
+  if (keyAlgorithm && !subjectKey.asymmetricKeyType.startsWith('ml-dsa-')) throw new Error('keyAlgorithm requires an ML-DSA subject key');
   const signatureAlgorithm = seq(oid(signerOid));
   const extensions = selectedExtensions ?? [
     extension('2.5.29.19', ca ? seq(bool(true)) : seq()),
     extension('2.5.29.15', ca ? bitString(Buffer.from([0x06]), 1) : bitString(Buffer.from([0x80]), 7)),
   ];
   if (!selectedExtensions && !ca) extensions.push(extension('2.5.29.37', seq(oid(extendedKeyUsage))));
-  const spki = subjectKey.export({ type: 'spki', format: 'der' });
+  const spki = subjectKeyInfo ?? subjectKey.export({ type: 'spki', format: 'der' });
   // Both SEQUENCE heads of a SubjectPublicKeyInfo with an ML-DSA key have a fixed size: 4 octets, then the 13 octets of the algorithm.
   const key = keyAlgorithm ? seq(keyAlgorithm, spki.subarray(17)) : spki;
   const time = generalizedTime ? generalized : utc;

@@ -10,6 +10,9 @@ import { validationFailure } from './errors.mjs';
 import { verifyPqStatusToken } from './pq-status-token.mjs';
 
 const { base, trust, cases } = JSON.parse(readFileSync(new URL('../vectors/pqc-mso-extensions.json', import.meta.url)));
+// superseded.json has the results of the entries with a profile that a later rule changed.
+const changed = JSON.parse(readFileSync(new URL('../superseded.json', import.meta.url))).entries.filter(value => value.file === 'vectors/pqc-mso-extensions.json');
+const nowOf = entry => changed.find(value => value.id === entry.id)?.now ?? {};
 const bytes = hex => Buffer.from(hex, 'hex');
 const find = id => cases.find(entry => entry.id === 'pqc-mso-extension-' + id);
 const certificate = bytes(base.certificate), leaf = new X509Certificate(certificate);
@@ -52,12 +55,12 @@ for (const entry of cases) test('PQ MSO extension members: ' + entry.id, () => {
     entry.issuerSignatureValid);
   const publicKey = createPublicKey({ key: bytes(base.documentPublicKeyDER), type: 'spki', format: 'der' });
   assert(verifyDocumentSignature(bytes(entry.signature), bytes(base.document), { credential, publicKey }));
-  for (const actual of complete(entry)) assert.deepEqual(actual, entry.expected);
+  for (const actual of complete(entry)) assert.deepEqual(actual, nowOf(entry).expected ?? entry.expected);
 
   const options = { issuerKey: leaf.publicKey, certificate, at: base.stateTime };
   assert.deepEqual(outcome(() => verifyIssuerSigned(credential, options)), entry.standalone);
   assert.deepEqual(outcome(() => verifyHolderAuthentication(bytes(base.deviceSigned), credential,
-    { ...options, sessionTranscript: bytes(base.transcript) })), entry.standalone);
+    { ...options, sessionTranscript: bytes(base.transcript) })), nowOf(entry).holder ?? entry.standalone);
   assert.deepEqual(outcome(() => inspectIssuerSigned(credential, { issuerKey: leaf.publicKey, certificate })),
     entry.inspection ?? entry.standalone);
 });

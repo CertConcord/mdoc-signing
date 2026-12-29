@@ -8,6 +8,9 @@ import { validationFailure } from './errors.mjs';
 const { base, certificates, cases } = JSON.parse(readFileSync(
   new URL('../vectors/pqc-refused-credentials.json', import.meta.url)));
 const bytes = value => Buffer.from(value, 'hex');
+// superseded.json has the results of these cases that a later rule changed.
+const changed = JSON.parse(readFileSync(new URL('../superseded.json', import.meta.url))).entries.filter(value => value.file === 'vectors/pqc-refused-credentials.json');
+const expectedOf = entry => changed.find(value => value.id === entry.id)?.now.expected ?? entry.expected;
 
 for (const entry of cases) test('PQ refused credential: ' + entry.id, () => {
   const certificate = bytes(certificates[entry.certificate]);
@@ -26,7 +29,7 @@ for (const entry of cases) test('PQ refused credential: ' + entry.id, () => {
     assert(failure, error);
     result = { overall: failure.overall, reason: failure.reason };
   }
-  assert.deepEqual(result, entry.expected);
+  assert.deepEqual(result, expectedOf(entry));
   // verifyIssuerSigned has no policy, and no refused credential reaches one.
   assert.equal(calls, entry.entry !== 'issuer' && result.overall === 'VALID' ? 2 : 0);
 });

@@ -7,6 +7,9 @@ import { validationFailure } from './errors.mjs';
 
 const { base, certificates, cases } = JSON.parse(readFileSync(new URL('../vectors/pqc-value-forms.json', import.meta.url)));
 const bytes = value => Buffer.from(value, 'hex'), { at } = base;
+// superseded.json has the results of these cases that a later rule changed.
+const changed = JSON.parse(readFileSync(new URL('../superseded.json', import.meta.url))).entries.filter(value => value.file === 'vectors/pqc-value-forms.json');
+const expectedOf = entry => changed.find(value => value.id === entry.id)?.now.expected ?? entry.expected;
 const pinned = (name = 'leaf') => ({ certificate: bytes(certificates[name]), issuerKey: new X509Certificate(bytes(certificates[name])).publicKey });
 const documentKey = createPublicKey({ key: bytes(base.documentPublicKeyDER), format: 'der', type: 'spki' });
 const entries = {
@@ -24,7 +27,7 @@ const outcome = run => {
     return { overall: failure.overall, reason: failure.reason };
   }
 };
-for (const entry of cases) test('PQ value form: ' + entry.id, () => assert.deepEqual(outcome(() => entries[entry.entry](entry)), entry.expected));
+for (const entry of cases) test('PQ value form: ' + entry.id, () => assert.deepEqual(outcome(() => entries[entry.entry](entry)), expectedOf(entry)));
 
 test('PQ value form: the evaluation time is an integer that is not negative', () => {
   const credential = bytes(base.credential);

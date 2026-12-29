@@ -37,7 +37,7 @@ refuses('unknown historical mode', 'UNSUPPORTED', 'MDOC_HISTORICAL_S2_MODE', ver
 const facts = changes => () => verifyIssuerSigned(control, { certificate, issuerKey, at, ...changes });
 refuses('pinned certificate is an object', 'INVALID', 'MDOC_CERTIFICATE', facts({ certificate: {} }));
 const small = find('signer-ml-dsa-44'), smallCertificate = bytes(certificates[small.certificate]);
-refuses('ML-DSA-44 certificate without a key', 'INVALID', 'MDOC_ISSUER_KEY', () => verifyIssuerSigned(bytes(small.credential),
+refuses('ML-DSA-44 certificate without a key', 'INVALID', 'MDOC_ISSUER_ALGORITHM_MISMATCH', () => verifyIssuerSigned(bytes(small.credential),
   { certificate: smallCertificate, issuerKey: undefined, at }));
 refuses('no issuer key', 'INVALID', 'MDOC_ISSUER_KEY', facts({ issuerKey: undefined }));
 refuses('deferred historical facts of an ML-DSA credential', 'INVALID', 'MDOC_LEGACY_AUTHENTICATION_REQUIRED',
@@ -51,7 +51,7 @@ for (const [name, changes] of Object.entries({ 'signed is text': { signed: Strin
   'validUntil is validFrom': { validUntil: at }, 'docType is empty': { docType: '' } }))
   refuses('issuance, ' + name, 'INVALID', 'MDOC_VALIDITY', prepare(changes));
 refuses('issuance, certificate is a Uint8Array', 'INVALID', 'MDOC_CERTIFICATE', prepare({ certificate: new Uint8Array(certificate) }));
-refuses('issuance, ML-DSA-44 certificate', 'INVALID', 'MDOC_ISSUER_KEY', prepare({ certificate: smallCertificate }));
+refuses('issuance, ML-DSA-44 certificate', 'UNSUPPORTED', 'MDOC_ISSUER_KEY_UNSUPPORTED', prepare({ certificate: smallCertificate }));
 refuses('issuance, private key of another parameter set', 'INVALID', 'MDOC_ISSUER_KEY',
   () => issueIssuerSigned({ ...selected, privateKey: generateKeyPairSync('ml-dsa-87').privateKey }));
 

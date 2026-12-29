@@ -29,10 +29,10 @@ const usageExtension = ids => ids.length > 1 ? [bothUsages] : ids.map(id => ext.
 let serial = 12000;
 // `end` and `start` select the validity period: it always lasts 86,460 seconds.
 export function certify({ key, signer, subject, issuer, ca = false, usages = ca ? [] : [DOCUMENT_EKU], start, end,
-  constraints = [ext.basicConstraints(ca)], others = [] }) {
+  constraints = [ext.basicConstraints(ca)], others = [], keyUsageExtension = ca ? ext.keyCertSign : ext.digitalSignature, ...replaced }) {
   return syntheticPqcCertificate({ subjectKey: key.publicKey, signerKey: signer.privateKey, subject, issuer,
     serial: ++serial, at: end !== undefined ? end - 86400 : (start ?? at - 60) + 60,
-    extensions: [...constraints, ca ? ext.keyCertSign : ext.digitalSignature, ...usageExtension(usages), ...others] });
+    extensions: [...constraints, keyUsageExtension, ...usageExtension(usages), ...others], ...replaced });
 }
 export const rootOf = changes => certify({ key: keys.root, signer: keys.root, subject: names.root, issuer: names.root, ca: true, ...changes });
 export const upperOf = changes => certify({ key: keys.upper, signer: keys.root, subject: names.upper, issuer: names.root, ca: true, ...changes });
@@ -44,6 +44,7 @@ export const statusOf = changes => certify({ key: keys.status, signer: keys.root
 export const outerLength = der => Buffer.concat([Buffer.from([0x30, 0x83, 0]), der.subarray(2)]);
 function signAgain(der, signer, edit) {
   const element = (tag, value) => Buffer.concat([Buffer.from([tag, 0x82, value.length >> 8, value.length & 0xff]), value]);
+  if (der[1] !== 0x82 || der[5] !== 0x82) throw new Error('The certificate is too short for this helper');
   const signedEnd = 8 + der.readUInt16BE(6), algorithm = der.subarray(signedEnd, signedEnd + 2 + der[signedEnd + 1]);
   const body = element(0x30, edit(der.subarray(8, signedEnd)));
   return element(0x30, Buffer.concat([body, algorithm,
@@ -66,6 +67,12 @@ export const extensionLength = (der, signer) => signAgain(der, signer, body => {
   const start = body.lastIndexOf(Buffer.from('0603551d13', 'hex')) - 2, whole = body.subarray(start - 4);
   if (whole[0] !== 0xa3 || whole[2] !== 0x30) throw new Error('No such certificate field');
   return Buffer.concat([body.subarray(0, start - 4), Buffer.from([0xa3, whole[1] + 1, 0x30, whole[3] + 1, 0x30, 0x81]), body.subarray(start + 1)]);
+});
+// notBefore, or notAfter with `end`, with the first digit of the month as an octet above 0x7f. No time can be read from it.
+export const unreadableTime = (der, signer, end = false) => signAgain(der, signer, body => {
+  const start = body.indexOf(Buffer.from('301e170d', 'hex')) + (end ? 19 : 4);
+  if (start < 19 || body[start - 1] !== 13) throw new Error('No such certificate field');
+  return Buffer.concat([body.subarray(0, start + 2), Buffer.from([body[start + 2] | 0x80]), body.subarray(start + 3)]);
 });
 export const plain = { root: rootOf(), upper: upperOf(), leaf: leafOf(), chainedLeaf: chainedLeafOf() };
 
@@ -94,3 +101,12 @@ export function credential({ data = claims(), certificate = plain.leaf, signer =
     payload, signed(signer, header, payload)]);
   return encode(top(new Map([['nameSpaces', nameSpaces(new Map([[SIGNING_NAMESPACE, items]]))], ['issuerAuth', issuerAuth]])));
 }
+// Other times in the validity field. Each one is DER or [tag, text], or [tag, text, true] for a length in the long form
+// 81 xx: tag 0x17 is UTCTime and 0x18 is GeneralizedTime.
+const writtenTime = (tag, text, long) => Buffer.concat([Buffer.from([tag, ...(long ? [0x81] : []), text.length]), Buffer.from(text)]);
+export const writtenTimes = (der, signer, ...times) => signAgain(der, signer, body => {
+  const start = body.indexOf(Buffer.from('301e170d', 'hex'));
+  if (start < 0 || times.length !== 2) throw new Error('No such certificate field');
+  const field = Buffer.concat(times.map(time => Buffer.isBuffer(time) ? time : writtenTime(...time)));
+  return Buffer.concat([body.subarray(0, start), Buffer.from([0x30, field.length]), field, body.subarray(start + 32)]);
+});

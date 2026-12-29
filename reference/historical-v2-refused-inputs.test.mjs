@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { inspectIssuerSigned, SIGNING_NAMESPACE, verifyIssuerSigned, verifyIssuerSignedDeferred, verifyIssuerSignedForApproval, verifySigningCredential,
   verifySignedDocument } from './base.mjs';
+import { hasUnsupportedCriticalExtension } from './certificate-extensions.mjs';
 import { coseKey, decode, embedded, encode, get, unembed } from './cbor.mjs';
 import { validationFailure } from './errors.mjs';
 import { verifyHolderAuthentication } from './holder-auth.mjs';
@@ -84,13 +85,35 @@ test('v2 callbacks: the issuer policy receives the status algorithm, and the sta
   assert.equal(result.reason, 'MDOC_CLASSICAL_S2_PENDING');
   assert.deepEqual(received, ['DOCUMENT_SIGN', 'ES256', 'STATUS_SIGN']);
 });
-// The type of the key is judged before the issuer signature, so nothing is signed for these certificates.
+// No signature covers the unprotected x5chain, so a further certificate can be added to the saved credential.
+test('v2 callbacks: the issuer policy receives a further certificate with a critical extension that is not processed', () => {
+  const { cases: extensions } = JSON.parse(readFileSync(new URL('../vectors/pqc-certificate-extensions.json', import.meta.url)));
+  const further = bytes(extensions.find(entry => entry.id === 'pqc-extensions-leaf-unrecognized-critical').certificate);
+  assert(hasUnsupportedCriticalExtension([further]));
+  const value = decode(bytes(base.credential)), received = [];
+  get(value, 'issuerAuth')[1].set(33, [saved.certificate, further]);
+  const result = verifySigningCredential(encode(value), { ...saved, at: undefined, profileID: base.profileID, documentKeyMode: base.documentKeyMode,
+    allowLegacyClassical: true, stateTime, knowledgeTime, classicalCoverage: () => ({ coverUpperBound: 0 }),
+    authorizeIssuer: facts => { received.push(facts.certificateChain); return { overall: 'VALID' }; },
+    resolveStatus: () => ({ overall: 'VALID', status: 'GOOD', algorithm: 'ES256' }) });
+  assert.equal(result.overall, 'VALID');
+  assert.deepEqual(received, [[saved.certificate, further]]);
+});
+// The type of the key is judged before the issuer signature, so nothing is signed for these certificates: the saved
+// credential names the certificate and keeps its signature.
+function carrying(certificate) {
+  const value = decode(bytes(base.credential)), auth = get(value, 'issuerAuth'), header = decode(auth[0]);
+  if (header.has(34)) header.set(34, [-16, digest('sha256', certificate)]);
+  if (header.has(33)) header.set(33, certificate); else auth[1].set(33, certificate);
+  auth[0] = encode(header);
+  return encode(value);
+}
 for (const [type, options] of [['dsa', { modulusLength: 2048, divisorLength: 256 }], ['x25519'], ['x448'], ['dh', { group: 'modp14' }]])
   test('v2 issuer key: ' + type + ' is a classical type that the component does not support', () => {
     const { publicKey } = generateKeyPairSync(type, options), pinned = { certificate: certificateFor(publicKey), issuerKey: publicKey, at: stateTime };
     assert.equal(publicKey.asymmetricKeyType, type);
     for (const read of [inspectIssuerSigned, verifyIssuerSigned, verifyIssuerSignedDeferred, verifyIssuerSignedForApproval])
-      assert.throws(() => read(bytes(base.credential), pinned), { code: 'MDOC_ISSUER_KEY_UNSUPPORTED', overall: 'UNSUPPORTED' });
+      assert.throws(() => read(carrying(pinned.certificate), pinned), { code: 'MDOC_ISSUER_KEY_UNSUPPORTED', overall: 'UNSUPPORTED' });
   });
 
 const uri = 'https://historical.example/status/1', part = value => Buffer.from(value).toString('base64url');
@@ -140,6 +163,13 @@ accepts('a token of one MiB', withClaims({ other: 'x'.repeat(700_000) }));
 refuses('a token above 2 MiB', withClaims({ other: 'x'.repeat(1_600_000) }));
 accepts('a certificate of one MiB', { certificate: certificateFor(issuer.publicKey, 1024 * 1024) });
 refuses('a certificate above 8 MiB', { certificate: certificateFor(issuer.publicKey, 8 * 1024 * 1024) });
+// One octet of notBefore or of notAfter is above 0x7f. V2 pins the certificate and does not check its signature.
+for (const [name, place] of [['starts', 4], ['ends', 19]]) {
+  const unreadable = Buffer.from(certificate), start = unreadable.indexOf('301e170d', 'hex');
+  assert(start > 0);
+  unreadable[start + place + 2] |= 0x80;
+  refuses('a certificate for which it cannot be read when it ' + name, { certificate: unreadable });
+}
 // These limits with exactly the size that is allowed, and with one more. The tokens for the token and list sizes and for
 // the ttl of one second below are signed in memory, like the others in this file, and are not stored.
 const MiB = 1024 * 1024;
@@ -279,6 +309,15 @@ test('a v2 status URI with a fragment is refused', () => {
 });
 test('deferred v2 facts need a certificate that the issuer signature binds', () => {
   assert.deepEqual(failure(() => verifyIssuerSignedDeferred(credentialWith({ bound: false }), { ...pinned, at: stateTime })), legacy);
+});
+test('deferred v2 holder authentication needs a certificate that the issuer signature binds', () => {
+  const holder = (credential, changes) => failure(() => verifyHolderAuthentication(bytes(base.deviceSigned), credential, { ...pinned, at: stateTime,
+    sessionTranscript: bytes(base.sessionTranscript), profileID: base.profileID, allowLegacyClassical: true, ...changes }));
+  const unbound = credentialWith({ bound: false }), deadline = { classicalDeadlines: { 'ecdsa-p256': stateTime + 1 } };
+  assert.deepEqual(holder(unbound, { historicalS2: 'DEFERRED_V2' }), legacy);
+  // The bound credential, and the unbound one without the mode, are accepted.
+  assert.deepEqual(holder(credentialWith(), { historicalS2: 'DEFERRED_V2' }), { overall: 'VALID' });
+  assert.deepEqual(holder(unbound, deadline), { overall: 'VALID' });
 });
 test('a v2 profile needs a P-256 device key', () => {
   assert.deepEqual(failure(() => verify(credentialWith({ deviceKey: coseKey(mldsa.export({ format: 'jwk' })) }))), legacy);

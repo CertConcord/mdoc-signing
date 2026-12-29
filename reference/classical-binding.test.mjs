@@ -143,10 +143,17 @@ const keyUnsupported = code => ({ overall: 'UNSUPPORTED', reason: code });
 
 for (const [label, generate] of Object.entries(classicalIssuerKeys)) test('issuer key outside the v2 set: ' + label, () => {
   const key = generate().publicKey, certificate = certificateFor(key);
-  const credential = credentialFor({ issuer, certificate: issuerCertificate, deviceKey: p256Device });
+  const credential = credentialFor({ issuer, certificate, deviceKey: p256Device });
   assert.throws(() => standalone(credential, {}, certificate, key),
     { code: 'MDOC_ISSUER_KEY_UNSUPPORTED', overall: 'UNSUPPORTED' });
   assert.deepEqual(fullPath(credential, certificate, key), keyUnsupported('MDOC_ISSUER_KEY_UNSUPPORTED'));
+});
+
+test('a pinned RSA certificate that the credential does not carry is INVALID', () => {
+  const key = classicalIssuerKeys.rsa().publicKey, certificate = certificateFor(key);
+  const credential = credentialFor({ issuer, certificate: issuerCertificate, deviceKey: p256Device });
+  assert.throws(() => standalone(credential, {}, certificate, key), { code: 'MDOC_ISSUER_PIN', overall: 'INVALID' });
+  assert.deepEqual(fullPath(credential, certificate, key), { overall: 'INVALID', reason: 'MDOC_ISSUER_PIN' });
 });
 
 test('an admitted P-256 issuer key that does not match stays INVALID', () => {

@@ -26,6 +26,17 @@ const prefixes={
   'vectors/document-classification.json':'document-result-',
   'vectors/issuer-facts.json':'issuer-facts-',
 };
+const seenVectorIds=new Set();
+for(const path of Object.keys(manifest)) {
+  const vectors=json(path).cases;
+  if(vectors) for(const vector of vectors) {
+    const key=path+'\0'+vector.id;
+    assert(!seenVectorIds.has(key),'duplicate vector ID: '+path+': '+vector.id);
+    seenVectorIds.add(key);
+  }
+}
+// A result that a later rule changed is the one in superseded.json. The vector keeps the earlier one.
+const superseded=json('superseded.json').entries;
 const covered=new Set();
 for(const entry of cases) {
   assert(Object.hasOwn(manifest,entry.vector),entry.id);
@@ -34,20 +45,13 @@ for(const entry of cases) {
   const id=entry.id.slice(prefix.length),key=entry.vector+'\0'+id;
   const vector=json(entry.vector).cases.find(value=>value.id===id);
   assert(vector && !covered.has(key),entry.id);
-  assert.equal(entry.overall,vector.expected.overall??(vector.expected.outcome==='RETURNED'?'VALID':undefined),entry.id);
-  assert.equal(entry.reason,vector.expected.reason,entry.id);
+  const changed=superseded.find(value=>value.file===entry.vector&&value.array==='/cases'&&value.id===id)?.now;
+  const expected=changed?.expected??vector.expected;
+  assert.equal(entry.overall,expected.overall??(expected.outcome==='RETURNED'?'VALID':undefined),entry.id);
+  assert.equal(entry.reason,expected.reason,entry.id);
   covered.add(key);
 }
-const seenVectorIds=new Set();
-for(const path of Object.keys(manifest)) {
-  const vectors=json(path).cases;
-  if(vectors) for(const vector of vectors) {
-    const key=path+'\0'+vector.id;
-    assert(!seenVectorIds.has(key),'duplicate vector ID: '+path+': '+vector.id);
-    seenVectorIds.add(key);
-    assert(covered.has(key),path+': '+vector.id);
-  }
-}
+for(const key of seenVectorIds) assert(covered.has(key),key.replace('\0',': '));
 for(const entry of readdirSync(join(root,'reference')).filter(name=>name.endsWith('.mjs'))) {
   const source=readFileSync(join(root,'reference',entry),'utf8');
   for(const match of source.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)) {

@@ -3,15 +3,19 @@
 usage: python3 compare.py <vectors directory> <superseded.json> [--print]
 
 A case is judged when the reason code of its saved result stands for a rule of the reader, or when it
-is VALID. It agrees when a VALID case fails no rule, or when the saved reason belongs to a failed rule.
+is VALID or RETURNED. It agrees when such a case fails no rule, or when the saved reason belongs to a
+failed rule and has the saved overall result.
 scope.json holds the number of judged results of each file and the ID of each result that is outside.
 The command fails for a disagreement, for a case without a result and for any difference from
-scope.json. Then it changes one byte in each of six files and two rules of the reader, one after the
-other, and fails unless each change gives a disagreement. One of the two makes a refusal too weak.
+scope.json. Then it changes one byte in each of seven files, one saved result at a time and two rules
+of the reader, and fails unless each change gives a disagreement. One of the two rules makes a refusal
+too weak. A changed result is that of another fault, or has another overall result. It also puts two faults
+into one credential, and fails unless the reader finds both.
 It writes no file.
 """
 import base64
 import collections
+import contextlib
 import copy
 import json
 import pathlib
@@ -27,7 +31,7 @@ V3 = 'MDOC-SIGNING-PERSON-PQ-v3'
 REASONS = {
     'COSE_SIGNATURE': {'ISIG'},
     'MDOC_ISSUER_ALGORITHM_MISMATCH': {'IALG'},
-    'MDOC_PQC_AUTHENTICATION_REQUIRED': {'IALG', 'DKEY'},
+    'MDOC_PQC_AUTHENTICATION_REQUIRED': {'IALG', 'DPRO'},
     'MDOC_PQC_DOCUMENT_KEY_REQUIRED': {'CKEY'},
     'MDOC_CERTIFICATE_CHAIN': {'ICERT'},
     'MDOC_DOCUMENT_COSE': {'SCOSE'},
@@ -43,49 +47,56 @@ REASONS = {
     'MDOC_DEVICE_NAMESPACES_UNSUPPORTED': {'HEXT'},
     'MDOC_OPENID4VP_SESSION': {'OID'},
     'MDOC_MSO_EXTENSION_UNSUPPORTED': {'MEXT'},
-    'MDOC_FIELDS': {'MEXT', 'ITEM', 'CRED', 'MSO'},  # a missing or wrongly labelled member of one of these maps
+    'MDOC_FIELDS': {'CRED', 'MMEM', 'IMEM'},  # a missing or wrongly labelled member of one of these maps
     **dict.fromkeys(['CBOR_NONMINIMAL', 'CBOR_INDEFINITE', 'CBOR_LIMIT', 'CBOR_TRUNCATED', 'CBOR_LENGTH',
                      'CBOR_TRAILING'], {'CBOR'}),
     **dict.fromkeys(['CBOR_MAP_KEY', 'CBOR_DUPLICATE', 'CBOR_TEXT'], {'CBOR', 'ENC'}),
-    'COSE_ALGORITHM_STRUCTURE': {'IALG', 'SALG'},
+    'COSE_ALGORITHM_STRUCTURE': {'IATY', 'SATY'},
     'COSE_CRITICAL_STRUCTURE': {'ICRIT'},
     'COSE_CRITICAL_UNSUPPORTED': {'ICAP'},
     'COSE_HEADERS': {'ICOSE', 'SCOSE'},
     'COSE_KEY': {'DKEY'},
     'CBOR_EMBEDDED': {'ICOSE'},
-    'MDOC_CERTIFICATE_BINDING_REQUIRED': {'ICERT'},
-    'MDOC_DIGEST_UNSUPPORTED': {'MSO'},
+    'MDOC_CERTIFICATE_BINDING_REQUIRED': {'BIND'},
+    'MDOC_DIGEST_UNSUPPORTED': {'MALG'},
     'MDOC_HOLDER_HEADERS': {'HCOSE'},
     'CBOR_FIELD_1': {'DKEY', 'MSO'},  # deviceKey that is not a map
     'CBOR_FIELD_-1': {'DKEY'},
-    'MDOC_CAPABILITY_STRUCTURE': {'MSO'},
-    'MDOC_CERTIFICATE_LOCATION': {'ICERT'},
-    'MDOC_CERTIFICATE_THUMBPRINT': {'ICERT'},
-    'MDOC_CERTIFICATE_THUMBPRINT_UNSUPPORTED': {'ICERT'},
+    'MDOC_CAPABILITY_STRUCTURE': {'MSO', 'MVTY', 'MATY'},
+    'MDOC_CERTIFICATE_LOCATION': {'IPLC'},
+    'MDOC_CERTIFICATE_THUMBPRINT': {'IHASH'},
+    'MDOC_CERTIFICATE_THUMBPRINT_UNSUPPORTED': {'IHALG'},
     'MDOC_DEVICE_KEY_FIELDS': {'DKEY'},
-    'MDOC_DEVICE_KEY_UNSUPPORTED': {'DKEY'},
+    'MDOC_DEVICE_KEY_UNSUPPORTED': {'DCLS'},
     'MDOC_DEVICE_NAMESPACES': {'HNS'},
     'MDOC_DEVICE_SIGNED': {'HCOSE'},
     'MDOC_DIGEST': {'DIGEST'},
     'MDOC_DIGEST_TABLE': {'DTAB'},
-    'MDOC_DOCTYPE': {'TYPE', 'MSO'},
+    'MDOC_DOCTYPE': {'TYPE'},
     'MDOC_DOCUMENT_KEY': {'CKEY'},
     'MDOC_DOCUMENT_KEY_ID': {'CKEY'},
     'MDOC_HOLDER_ALGORITHM': {'HCOSE'},
     'MDOC_HOLDER_AUTH': {'HCOSE'},
     'MDOC_HOLDER_COSE': {'HCOSE'},
-    'MDOC_HOLDER_PQC_REQUIRED': {'DKEY'},
+    'MDOC_HOLDER_PQC_REQUIRED': {'DPRO'},
     'MDOC_INCOMPLETE_ISSUANCE': {'FULL'},
     'MDOC_ISSUER_AUTH': {'ICOSE'},
-    'MDOC_ISSUER_ITEM_EXTENSION_UNSUPPORTED': {'ITEM'},
+    'MDOC_ISSUER_ITEM_EXTENSION_UNSUPPORTED': {'IEXT'},
     'MDOC_ISSUER_KEY': {'IALG'},
-    'MDOC_ISSUER_KEY_UNSUPPORTED': {'IALG'},
-    'MDOC_ISSUER_PIN': {'ICERT'},
+    'MDOC_ISSUER_KEY_UNSUPPORTED': {'IKEY'},
+    'MDOC_ISSUER_PIN': {'IPIN'},
     'MDOC_ITEM': {'ITEM'},
     'MDOC_NAMESPACE': {'ITEM', 'FULL'},
     'MDOC_NAMESPACES': {'MSO', 'ITEM'},
     'MDOC_SESSION_TRANSCRIPT': {'HTR'},
-    'MDOC_VERSION_UNSUPPORTED': {'MSO'},
+    'MDOC_VERSION_UNSUPPORTED': {'MVER'},
+}
+# The reasons above that a saved result has with UNSUPPORTED. Every other one has INVALID.
+UNSUPPORTED = {
+    'COSE_CRITICAL_UNSUPPORTED', 'MDOC_CERTIFICATE_THUMBPRINT_UNSUPPORTED', 'MDOC_DEVICE_KEY_UNSUPPORTED',
+    'MDOC_DEVICE_NAMESPACES_UNSUPPORTED', 'MDOC_DIGEST_UNSUPPORTED', 'MDOC_DOCUMENT_ALGORITHM',
+    'MDOC_ISSUER_ITEM_EXTENSION_UNSUPPORTED', 'MDOC_ISSUER_KEY_UNSUPPORTED', 'MDOC_MSO_EXTENSION_UNSUPPORTED',
+    'MDOC_VERSION_UNSUPPORTED',
 }
 OUTSIDE = {
     'MDOC_ISSUER_AUTHORIZATION', 'MDOC_KEY_ROLE_COLLISION', 'MDOC_PQC_TRUST_ANCHOR_MISSING',
@@ -94,6 +105,7 @@ OUTSIDE = {
     'MDOC_STATUS_MISSING', 'MDOC_STATUS_REFERENCE', 'MDOC_STATUS_RESULT', 'MDOC_STATUS_REVOKED',
     'MDOC_STATUS_UNAVAILABLE',
     'DOCUMENT_INDEPENDENT_PQ_KEY', 'MDOC_CERTIFICATE', 'MDOC_CERTIFICATE_ENCODING',
+    'MDOC_CERTIFICATE_KEY_UNSUPPORTED', 'MDOC_CERTIFICATE_CRITICAL_EXTENSION_UNSUPPORTED',
     'MDOC_CERTIFICATE_VALIDITY', 'MDOC_EXPIRED', 'MDOC_IDENTIFIER', 'MDOC_IDENTIFIER_REUSED',
     'MDOC_HOLDER_PROFILE', 'MDOC_HOLDER_PROFILE_UNSUPPORTED',
     'MDOC_KEY_MODE', 'MDOC_LEGACY_AUTHENTICATION_REQUIRED', 'MDOC_PURPOSE', 'MDOC_STATUS_REFERENCE_MODE',
@@ -110,6 +122,7 @@ ORDER = {
         'presentation-missing-header-only', 'holder-claims-device-auth', 'presentation-claims-device-auth')),
     *('pqc-closed-form-binding-none-and-' + name for name in (
         'wrong-signature', 'critical', 'extension', 'status-member', 'revoked', 'key-id')),
+    'pqc-issuer-check-order-algorithm-missing-unprotected', 'pqc-issuer-check-order-label-and-two-chains',
 }
 
 # Cases whose reason code this reader judges elsewhere, but for another input than bytes and signatures.
@@ -125,8 +138,6 @@ OUTSIDE_CASES = {
     'pqc-refused-credential-claim-status-list-array',
     # the caller states another issuer key beside the certificate; this reader takes only the certificate
     'pqc-document-preparation-v3-issuer-key-other',
-    # whether a further member of x5chain is a certificate at all is a question of the path
-    'pqc-refused-credential-certificate-chain-empty-member',
 }
 
 
@@ -233,6 +244,7 @@ def session_calls(reader):
         if case.get('presentation'):
             args.update(signature=bytes.fromhex(profile['signature']),
                         document=bytes.fromhex(data['base']['document']))
+        args['bound'] = bool(case.get('presentation'))
         yield case['id'], 'presentation' if case.get('presentation') else 'holder', case['expected'], args
 
 
@@ -268,7 +280,8 @@ SECOND = ['cbor-boundaries', 'cbor-encode-map-keys', 'cbor-text', 'holder-prepar
           'pqc-holder-preparation', 'pqc-identifiers', 'pqc-issuer-certificate-headers',
           'pqc-issuer-headers', 'pqc-issuer-items', 'pqc-mso-extensions', 'pqc-openid4vp-flow',
           'pqc-openid4vp-transaction', 'pqc-presented-document', 'pqc-refused-credentials',
-          'pqc-refused-proofs', 'pqc-value-forms']
+          'pqc-refused-proofs', 'pqc-value-forms', 'pqc-certificate-keys',
+          'pqc-issuer-check-order', 'pqc-holder-key-types']
 VALID = {'overall': 'VALID'}
 h = bytes.fromhex
 
@@ -340,7 +353,7 @@ def holder_prepare_snapshot(reader, data):
 
 
 def credentials(reader, data):
-    """The four files with a table of certificates, and the comparison sides."""
+    """The files with a table of certificates, and the comparison sides."""
     base = data['base']
     for case in data['cases']:
         entry = case.get('entry', 'credential')
@@ -352,10 +365,17 @@ def credentials(reader, data):
             yield case['id'], entry, case['expected'], None
             continue
         merged, options = {**base, **case}, case.get('options', {})
+        if entry == 'detached':  # the caller gives the key, and the credential is not read
+            report = reader.Report()
+            report.run(reader.read_document_signature, h(case['signature']), h(merged['document']),
+                       h(merged['credential']), reader.Key('spki', h(base['documentPublicKeyDER'])))
+            yield case['id'], entry, case['expected'], report.failed
+            continue
         args = {'credential': h(merged['credential']), 'partial': case.get('allowPartial', False),
                 'certificate': h(data['certificates'][case.get('certificate', 'leaf')]),
                 'profile': None if entry in ('issuer', 'inspect') else case.get('profileID', options.get('profileID', V3)),
-                'doc_type': case.get('docType', reader.SIGNER_NS), 'approval': entry == 'approval'}
+                'doc_type': case.get('docType', reader.SIGNER_NS), 'approval': entry == 'approval',
+                'bound': entry != 'holder'}
         if 'signature' in case:  # in the comparison sides the entry "document" is always the envelope
             args.update(signature=h(case['signature']), document=h(merged['document']), envelope=entry == 'document')
         if 'deviceSigned' in case:
@@ -373,6 +393,7 @@ def check_order(reader, data):
             continue
         args = {'credential': h(merged['credential']), 'certificate': h(base['certificate']),
                 'profile': case.get('options', {}).get('profileID', V3)}
+        args['bound'] = kind != 'holder'
         if kind != 'credential':
             args.update(device_signed=h(merged['deviceSigned']), transcript=h(merged['sessionTranscript']))
         if kind == 'presentation':
@@ -402,6 +423,9 @@ def signed_cases(reader, data):
         for name in ('standalone', 'issuerOnly', 'inspection'):
             if name in case:
                 yield case['id'], name, case[name], one(reader, **low)
+        if 'holder' in case:
+            holder = {name: proofs[name] for name in ('device_signed', 'transcript')}
+            yield case['id'], 'holder', case['holder'], one(reader, **args, **holder, bound=False)
         if 'partial' in case:
             yield case['id'], 'partial', case['partial'], one(reader, **low, partial=True)
 
@@ -584,6 +608,7 @@ def refused_proofs(reader, data):
         owner, proof = data['credentials'][case['credential']], case['proof']
         args = {'credential': h(owner['credential']), 'certificate': h(base['certificate']),
                 'profile': case.get('profileID', V3), 'approval': proof == 'approval'}
+        args['bound'] = proof != 'holder'
         if proof != 'holder':
             args.update(signature=h(case.get('signature') or owner['signature']), document=h(base['document']))
         if proof != 'document':
@@ -600,7 +625,8 @@ RUNS = {
     'pqc-openid4vp-transaction': openid4vp_transaction, 'pqc-presented-document': presented_document,
     'pqc-refused-proofs': refused_proofs,
     'pqc-check-order': check_order, 'pqc-closed-forms': credentials,
-    'pqc-value-forms': credentials,
+    'pqc-value-forms': credentials, 'pqc-certificate-keys': credentials,
+    'pqc-issuer-check-order': credentials,
     'pqc-comparison-sides': credentials, 'pqc-credential-boundaries': credentials,
     'pqc-credential-conditions': credentials, 'pqc-credential-forms': credentials,
     'pqc-refused-credentials': credentials, 'pqc-device-response-rules': device_response,
@@ -608,7 +634,7 @@ RUNS = {
     'pqc-device-key-algorithm': signed_cases, 'pqc-device-key-kid': signed_cases,
     'pqc-holder-document-relation': signed_cases, 'pqc-holder-parameter-set': signed_cases,
     'pqc-identifiers': signed_cases, 'pqc-issuer-certificate-headers': signed_cases,
-    'pqc-issuer-items': signed_cases, 'pqc-mso-extensions': signed_cases,
+    'pqc-holder-key-types': signed_cases, 'pqc-issuer-items': signed_cases, 'pqc-mso-extensions': signed_cases,
 }
 
 
@@ -650,15 +676,22 @@ def run_all(reader):
         yield file, case, entry, expected, None if failed is None else list(dict.fromkeys(failed))
 
 
+def overall_of(reason):
+    return 'UNSUPPORTED' if reason in UNSUPPORTED else 'INVALID'
+
+
 def judge(case, expected, failed):
     reason = expected.get('reason')
     if failed is None:
         return 'outside'
     if reason is None:
-        return 'DISAGREE' if failed else 'agree'
+        accepted = expected.get('overall') == 'VALID' or expected == {'outcome': 'RETURNED'}
+        return 'DISAGREE' if failed or not accepted else 'agree'
     if case in OUTSIDE_CASES:
         return 'outside'
     if reason in REASONS:
+        if expected.get('overall') != overall_of(reason):
+            return 'DISAGREE'
         return 'agree' if REASONS[reason] & set(failed) else 'DISAGREE'
     return 'outside' if reason in OUTSIDE else 'DISAGREE'
 
@@ -693,7 +726,7 @@ def first(cases, member='expected'):
     return next(case for case in cases if case.get(member) == VALID)
 
 
-# The place of one judged VALID input in each of six files, and the hex member whose last digit changes.
+# The place of one judged VALID input in each of seven files, and the hex member whose last digit changes.
 CHANGES = [
     ('pqc-base', lambda data: data['base'], 'signature'),
     ('pqc-document-hash-envelope', lambda data: first(data['cases'], 'documentExpected'), 'signature'),
@@ -702,28 +735,129 @@ CHANGES = [
         entry for entry in data['fixtures'] if entry['id'] == first(data['cases'])['fixture']), 'signature'),
     ('pqc-document-headers', lambda data: first(data['cases']), 'signature'),
     ('pqc-openid4vp-session', lambda data: next(iter(data['records'].values())), 'sessionTranscript'),
+    ('pqc-value-forms', lambda data: data['base'], 'documentPublicKeyDER'),
 ]
+# One case with one fault, and the reason of another fault that a rule of the same map or header has.
+OTHER_REASONS = [
+    ('pqc-check-order', 'pqc-check-order-version-only', 'MDOC_FIELDS'),
+    ('pqc-check-order', 'pqc-check-order-item-extension-only', 'MDOC_FIELDS'),
+    ('pqc-closed-forms', 'pqc-closed-form-pinned-leaf-other', 'MDOC_CERTIFICATE_BINDING_REQUIRED'),
+    ('pqc-closed-forms', 'pqc-closed-form-pinned-leaf-other', 'MDOC_CERTIFICATE_THUMBPRINT'),
+    ('pqc-closed-forms', 'pqc-closed-form-pinned-leaf-other', 'MDOC_CERTIFICATE_LOCATION'),
+    ('pqc-check-order', 'pqc-check-order-version-only', 'MDOC_DIGEST_UNSUPPORTED'),
+    ('pqc-check-order', 'pqc-check-order-digest-only', 'MDOC_VERSION_UNSUPPORTED'),
+    ('pqc-check-order', 'pqc-check-order-version-only', 'MDOC_DOCTYPE'),
+    ('pqc-value-forms', 'pqc-value-form-algorithm-text', 'COSE_ALGORITHM_STRUCTURE'),
+    ('pqc-mso-extensions', 'pqc-mso-extension-authorizations-empty', 'MDOC_MSO_EXTENSION_UNSUPPORTED'),
+    ('pqc-issuer-items', 'pqc-issuer-item-missing-random', 'MDOC_DOCUMENT_KEY_ID'),
+    ('pqc-check-order', 'pqc-check-order-version-only', 'MDOC_CAPABILITY_STRUCTURE'),
+    ('pqc-check-order', 'pqc-check-order-digest-only', 'MDOC_CAPABILITY_STRUCTURE'),
+    ('pqc-value-forms', 'pqc-value-form-version-number', 'MDOC_VERSION_UNSUPPORTED'),
+    ('pqc-value-forms', 'pqc-value-form-digest-number', 'MDOC_DIGEST_UNSUPPORTED'),
+    ('pqc-check-order', 'pqc-check-order-missing-member-only', 'MDOC_DOCTYPE'),
+    ('pqc-issuer-certificate-headers', 'pqc-certificate-headers-thumbprint-sha512', 'MDOC_CERTIFICATE_THUMBPRINT'),
+    ('pqc-issuer-certificate-headers', 'pqc-certificate-headers-thumbprint-sha256-mismatch',
+     'MDOC_CERTIFICATE_THUMBPRINT_UNSUPPORTED'),
+    ('pqc-holder-key-types', 'pqc-holder-key-type-okp', 'MDOC_DEVICE_KEY_UNSUPPORTED'),
+    ('pqc-holder-key-types', 'pqc-holder-key-type-okp', 'COSE_KEY'),
+    ('pqc-holder-key-types', 'pqc-holder-key-type-type-5', 'MDOC_PQC_AUTHENTICATION_REQUIRED'),
+    ('pqc-certificate-keys', 'pqc-certificate-key-issuer-ml-kem', 'COSE_SIGNATURE'),
+    ('pqc-certificate-keys', 'pqc-certificate-key-issuer-ml-kem', 'MDOC_ISSUER_ALGORITHM_MISMATCH'),
+    ('pqc-certificate-keys', 'pqc-certificate-key-issuer-unknown-alg-49', 'MDOC_ISSUER_KEY_UNSUPPORTED'),
+    ('pqc-certificate-keys', 'pqc-certificate-key-issuer-unknown-alg-50', 'MDOC_ISSUER_KEY_UNSUPPORTED'),
+]
+# The reason stays, and the overall result is another one.
+OTHER_OVERALL = ('pqc-check-order', 'pqc-check-order-version-only', 'MDOC_VERSION_UNSUPPORTED', 'INVALID')
+
+
+@contextlib.contextmanager
+def changed_file(name):
+    """A copy of one vector file to change. The saved one is back afterwards, also after an error."""
+    saved = FILES[name]
+    FILES[name] = copy.deepcopy(saved)
+    try:
+        yield FILES[name]
+    finally:
+        FILES[name] = saved
+
+
+@contextlib.contextmanager
+def changed_member(owner, name, value):
+    saved = getattr(owner, name)
+    setattr(owner, name, value)
+    try:
+        yield
+    finally:
+        setattr(owner, name, saved)
+
+
+def two_faults(reader):
+    """A credential with an issuer item that cannot be read, and another fault beside it. The issuer
+    signature covers the digests and not the items, so the items can be changed here."""
+    data = FILES['pqc-issuer-items']
+    case = next(entry for entry in data['cases'] if entry['id'] == 'pqc-issuer-item-missing-random')
+    signed = {'signature': h(changed_hex(case['signature'])), 'document': h(data['base']['document'])}
+
+    def failed(change=None, **more):
+        credential = h(case['credential'])
+        if change:
+            outer = reader.decode(credential)
+            change(outer['nameSpaces'])
+            credential = reader.encode(outer)
+        return one(reader, credential=credential, certificate=h(data['base']['certificate']), profile=V3, **more)
+
+    def element(tagged):
+        return reader.decode(tagged.value)['elementIdentifier']
+
+    def key_id_without_random(spaces):
+        items = spaces[reader.SIGNER_NS]
+        place = next(i for i, tagged in enumerate(items) if element(tagged) == 'signing_key_id')
+        item = reader.decode(items[place].value)
+        item.pop('random', None)
+        items[place] = reader.Tag(24, reader.encode(item))
+
+    def other_namespace(spaces):
+        spaces[reader.SIGNER_NS] = [tagged for tagged in spaces[reader.SIGNER_NS]
+                                    if element(tagged) != 'signing_key_id' and 'random' in reader.decode(tagged.value)]
+        spaces['other'] = [1]
+
+    def empty_namespace(spaces):
+        spaces['another namespace, after the other one'] = []
+
+    yield 'a changed document signature', {'IMEM', 'SSIG'}, failed(**signed)
+    yield 'a withheld item', {'IMEM', 'FULL'}, failed(lambda spaces: spaces[reader.SIGNER_NS].pop())
+    # The document signature names the credential, so it does not fit the changed one either.
+    yield ('signing_key_id not readable', {'IMEM', 'DIGEST', 'SSIG', 'SHDR', 'STBS'},
+           failed(key_id_without_random, **signed))
+    yield 'no signing_key_id, and another namespace not readable', {'ITEM', 'FULL', 'CKEY'}, failed(other_namespace)
+    yield ('an empty namespace', {'IMEM', 'ITEM', 'FULL', 'SSIG', 'SHDR', 'STBS'},
+           failed(empty_namespace, **signed))
 
 
 def self_test(reader):
     """The changes that give no disagreement in their file."""
     missed = []
     for name, find, member in CHANGES:
-        saved = FILES[name]
-        FILES[name] = copy.deepcopy(saved)
-        place = find(FILES[name])
-        place[member] = changed_hex(place[member])
-        if not any(line.startswith(name + ' / ') for line in verdicts(reader)[2]):
-            missed.append(f'{name}: one changed digit of {member}')
-        FILES[name] = saved
-    content_type, reader.CONTENT_TYPE = reader.CONTENT_TYPE, 'application/other'
-    if not verdicts(reader)[2]:
-        missed.append('reader: another content type in the document header')
-    reader.CONTENT_TYPE = content_type
-    verify, reader.Key.verify = reader.Key.verify, lambda *_: True
-    if not any(line.startswith('pqc-base / pqc-invalid-issuer-signature / ') for line in verdicts(reader)[2]):
-        missed.append('reader: every signature accepted')
-    reader.Key.verify = verify
+        with changed_file(name) as data:
+            place = find(data)
+            place[member] = changed_hex(place[member])
+            if not any(line.startswith(name + ' / ') for line in verdicts(reader)[2]):
+                missed.append(f'{name}: one changed digit of {member}')
+    for name, case, reason, overall in [entry + (None,) for entry in OTHER_REASONS] + [OTHER_OVERALL]:
+        with changed_file(name) as data:
+            place = next(entry for entry in data['cases'] if entry['id'] == case)
+            place['expected'] = {'overall': overall or overall_of(reason), 'reason': reason}
+            if not any(line.startswith(f'{name} / {case} / ') for line in verdicts(reader)[2]):
+                missed.append(f'{case}: the saved result {overall or ""} {reason}')
+    for name, expected, failed in two_faults(reader):
+        if set(failed) != expected:
+            missed.append(f'pqc-issuer-item-missing-random: {name}, failed rules {failed}')
+    with changed_member(reader, 'CONTENT_TYPE', 'application/other'):
+        if not verdicts(reader)[2]:
+            missed.append('reader: another content type in the document header')
+    with changed_member(reader.Key, 'verify', lambda *_: True):
+        if not any(line.startswith('pqc-base / pqc-invalid-issuer-signature / ') for line in verdicts(reader)[2]):
+            missed.append('reader: every signature accepted')
     return missed
 
 

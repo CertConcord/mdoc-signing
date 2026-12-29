@@ -74,6 +74,12 @@ const registry = new Map([
   ['build-pqc-comparison-sides.mjs', ['pqc-comparison-sides.json']],
   ['build-pqc-closed-forms.mjs', ['pqc-closed-forms.json']],
   ['build-pqc-value-forms.mjs', ['pqc-value-forms.json']],
+  ['build-pqc-certificate-keys.mjs', ['pqc-certificate-keys.json']],
+  ['build-pqc-certificate-times.mjs', ['pqc-certificate-times.json']],
+  ['build-pqc-certificate-forms.mjs', ['pqc-certificate-forms.json']],
+  ['build-pqc-holder-key-types.mjs', ['pqc-holder-key-types.json']],
+  ['build-pqc-unsupported-order.mjs', ['pqc-unsupported-order.json']],
+  ['build-pqc-issuer-check-order.mjs', ['pqc-issuer-check-order.json']],
   ['build-pqc-shared-intermediate-status.mjs',
     ['pqc-shared-intermediate-status.json', 'pqc-status-authority-times.json']],
   ['build-pqc-status-binding.mjs', ['pqc-status-binding.json']],
@@ -100,6 +106,8 @@ assert.deepEqual(builders, [...registry.keys()].sort(), 'required PQ vector gene
 const outputs = [...registry.values()].flat();
 assert.equal(new Set(outputs).size, outputs.length, 'unique PQ vector outputs');
 const catalog = JSON.parse(readFileSync(join(root, 'cases.json'), 'utf8')).cases;
+// The catalog has the result of superseded.json where a later rule changed the one in the vector.
+const superseded = JSON.parse(readFileSync(join(root, 'superseded.json'), 'utf8')).entries;
 const replay = new Map([
   ['build-pqc-ca-key-role.mjs', 'pqc-ca-key-role.test.mjs'],
   ['build-pqc-certificate-encoding.mjs', 'pqc-certificate-encoding.test.mjs'],
@@ -165,6 +173,12 @@ const replay = new Map([
   ['build-pqc-comparison-sides.mjs', 'pqc-comparison-sides.test.mjs'],
   ['build-pqc-closed-forms.mjs', 'pqc-closed-forms.test.mjs'],
   ['build-pqc-value-forms.mjs', 'pqc-value-forms.test.mjs'],
+  ['build-pqc-certificate-keys.mjs', 'pqc-certificate-keys.test.mjs'],
+  ['build-pqc-certificate-times.mjs', 'pqc-certificate-times.test.mjs'],
+  ['build-pqc-certificate-forms.mjs', 'pqc-certificate-forms.test.mjs'],
+  ['build-pqc-holder-key-types.mjs', 'pqc-holder-key-types.test.mjs'],
+  ['build-pqc-unsupported-order.mjs', 'pqc-unsupported-order.test.mjs'],
+  ['build-pqc-issuer-check-order.mjs', 'pqc-issuer-check-order.test.mjs'],
   ['build-pqc-shared-intermediate-status.mjs', 'pqc-shared-intermediate-status.test.mjs'],
   ['build-pqc-status-binding.mjs', 'pqc-status-binding.test.mjs'],
   ['build-pqc-status-history.mjs', 'pqc-profile.test.mjs'],
@@ -265,7 +279,8 @@ try {
             if (name === 'pqc-issuer-authority-times.json' &&
               !isDeepStrictEqual(rebuilt.msoValidity, saved.msoValidity))
               failures.push(`${builder}/${saved.id}: msoValidity differs`);
-            const expected = rebuilt.expected;
+            const changed = superseded.find(entry => entry.file === `vectors/${name}` && entry.array === '/cases' && entry.id === rebuilt.id);
+            const expected = changed?.now.expected ?? rebuilt.expected;
             const overall = expected.overall ?? (expected.outcome === 'RETURNED' ? 'VALID' : undefined);
             const listedCase = byID.get(rebuilt.id);
             if (overall !== listedCase.overall || expected.reason !== listedCase.reason) {
