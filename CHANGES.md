@@ -2,12 +2,47 @@
 
 The sections are in order, newest first, and list what a consumer sees. The heading names the draft. One public snapshot can bring several sections.
 
+## Draft 01 snapshot: grant selection in signed document checks
+
+- The signing credential, document, holder and presentation verification entries accept `grantedElement` and report `elementGranted` for the issuer's MSO grant. Document and presentation verification keep their existing status and proof checks, including in the missing-status branch.
+- `credentialCheck` in both preparations and `readCertifiedKeys` accept the same selection. `readCertifiedKeys` returns `elementGranted` when an element is selected.
+
+## Draft 01 snapshot: selected data element grant
+
+- `prepareIssuerSigned` and `issueIssuerSigned` can write one exact MSO data element grant with `grantedElement`. Issuance refuses selecting it together with `holderApproval`.
+- `inspectIssuerSigned`, `verifyIssuerSigned`, and `verifyIssuerSignedDeferred` report `elementGranted` for that selection. The component does not judge device-signed elements here. The caller refuses the element when `elementGranted` is false. An issuer grants an element only for relying parties that select it.
+- At these five entries a selection of another form or in the holder approval namespace is `INVALID/MDOC_GRANT_SELECTION`, and so is one beside a valid `holderApproval` at issuance. The other entries that read a credential refuse the option instead of ignoring it, with `UNSUPPORTED/MDOC_GRANT_SELECTION_MODE` or, for a closed option list, as an unknown name. Those that verify a credential refuse one with such a grant as before.
+
+## Draft 01 snapshot: second-reader reason checks
+
+- The comparison distinguishes an unreadable issuer leaf certificate from a parsed leaf with different DER. Certificate encoding remains outside the comparison.
+- For an implemented issuer key, the reader distinguishes an unselected algorithm, a key and algorithm mismatch, and a matching key and algorithm outside the selected profile, including P-256. It checks ML-DSA issuer signatures when the header matches the leaf key.
+- Pin and SHA-256 thumbprint comparisons use the leaf received in a single `x5chain` location.
+- Document-signature comparisons check whether the selected form admits both the header algorithm and the key before checking whether they match. The comparison treats results at an ES256 signature and results after an ES256 issuer signature as outside its scope unless the reader finds the fault itself.
+
+## Draft 01 snapshot: issuance status and exact wording
+
+- Issuance still checks for a duplicate status reference in `SIGNING_NAMESPACE`. There is no issuance option for another signing namespace.
+- CBOR encoding, the finish functions, and the hashes of a document for OpenID4VP and of holder approval bytes make no temporary copy of their byte input. Complete document validation reuses its retained certificate, anchor and credential. Private snapshots still protect bytes read later.
+- The draft separates certificate time form checks from validity comparisons and states what the second reader compares. No saved result changes.
+
+## Draft 01 snapshot: limits and inputs
+
+- Certificate path checks and issuance refuse an empty Extensions field and an AccessDescription with a malformed method or GeneralName tag beside noRevAvail. A document or status leaf with `keyCertSign` is refused regardless of its key algorithm.
+- Issuer signature preparation refuses a signature of the wrong byte length with `COSE_SIGNATURE` before assembly.
+- Document preparation, checked holder preparation and the certified key reader refuse an oversized credential before copying it. Document preparation with `NOT_CHECKED` also refuses an oversized credential that previously gave bytes to sign.
+- Issuer readers refuse a non-Boolean `allowPartial` instead of treating it as a disclosure choice.
+- Policy callbacks can use `this` to read their original options.
+- Issuance reads the holder key type once, so a getter cannot give a classical holder key.
+- Holder approval and identifier list evaluation refuse empty inputs even if their `length` property claims otherwise.
+- Both checked preparations and the certified key reader accept an optional `namespace` to select the signing claims.
+
 ## Draft 01 snapshot: selected namespace, status constraints and token numbers
 
 - Both holder checks read the profile from the selected signing namespace. The standalone holder entry takes the same `namespace` option as the document entry.
-- A status callback's `unprocessedConstraint` is kept and read once, even when the property is non-enumerable or inherited.
+- A status callback's `unprocessedConstraint` is kept and read once, even when the property is non-enumerable or inherited. A throwing getter now gives `INDETERMINATE/MDOC_STATUS_UNAVAILABLE`, even when the callback result says `REVOKED`.
 - The post-quantum status JWT reader now refuses a number that is fractional but parses as an integer. The historical ES256 reader is unchanged. Exact integer spellings and numbers that do not round to integers keep their results.
-- The PQ status entries can report verified `iat`, `exp`, `ttl` and optional `nbf` with `reportTokenTimes: true`. Any other supplied value gives `INVALID`.
+- The PQ status entries can report verified `iat`, `exp`, `ttl` and optional `nbf` with `reportTokenTimes: true`. Omission or `undefined` leaves reporting off. Other values give `INVALID`.
 
 ## Draft 01 snapshot: what an unsupported result does not say
 
@@ -27,7 +62,7 @@ The sections are in order, newest first, and list what a consumer sees. The head
 
 ## Draft 01 snapshot: written forms of certificate times and algorithms
 
-- A certificate with a `notBefore` or `notAfter` that has a fraction of a second, an offset such as `+0000` in the place of `Z`, or no seconds is now malformed. RFC 5280 section 4.1.2.5 does not permit these forms. So is one with a time in the constructed form, or with a length in the validity field that is not DER. The fraction was dropped, so a certificate could be valid less than one second too early. Certificates that were accepted, or `UNSUPPORTED` for a key that is not implemented, are now `INVALID`: in the issuer path (`MDOC_PQC_TRUST_PATH`), in the status paths, and as issuer certificate, chain certificate or trust point at issuance (`MDOC_CERTIFICATE_ENCODING` or `MDOC_CERTIFICATE_CHAIN`).
+- Where the written time form is checked, a `notBefore` or `notAfter` with fractional seconds, an offset such as `+0000` in place of `Z`, or missing seconds in an otherwise readable time is now malformed. RFC 5280 section 4.1.2.5 does not permit these forms. So is one with a time in the constructed form, or with a length in the validity field that is not DER. Validity comparisons still use whole seconds from the X.509 library and can drop a fraction where the input form is not checked. The form check accepts GeneralizedTime before 2050 and does not check calendar dates. Certificates that were accepted, or `UNSUPPORTED` for a key that is not implemented, are now `INVALID`: in the issuer path (`MDOC_PQC_TRUST_PATH`), in the status paths, and as issuer certificate, chain certificate or trust point at issuance (`MDOC_CERTIFICATE_ENCODING` or `MDOC_CERTIFICATE_CHAIN`).
 - The entries that pin one certificate, the entries for v2 evidence and a trust anchor with an implemented key do not have this rule.
 - A time with too many digits, which cannot be read, has the same result. At issuance the reason changes from `MDOC_CERTIFICATE_VALIDITY` to `MDOC_CERTIFICATE_ENCODING`, and a trust point with such a time is now refused.
 - When the document certificate or a certificate of the status path has such a time, a status that was `REVOKED` is now `INVALID`. `overall` stays `INVALID`. Do not replace a known `REVOKED` with it.
@@ -37,13 +72,13 @@ The sections are in order, newest first, and list what a consumer sees. The head
 
 ## Draft 01 snapshot: certificate times that cannot be read
 
-- A `notBefore` or `notAfter` that cannot be read now fails each check of that time on every supported version of Node.js. With Node.js 24.15.0 the date of such a time is an arbitrary number, so the certificate could be accepted, and the result could differ between two calls. This holds for the issuer certificate, the intermediates, the trust anchor, the status certificates, the trust point and the certificate of a historical status token. Issuance still does not check the times of a trust point that it writes into a credential. The results on Node.js 24.22.3 do not change.
+- A `notBefore` or `notAfter` that cannot be read now fails each check of that time on every supported version of Node.js. With Node.js 24.15.0 the date of such a time is an arbitrary number, so the certificate could be accepted, and the result could differ between two calls. This holds for the issuer certificate, the intermediates, the trust anchor, the status certificates, the trust point and the certificate of a historical status token. Issuance still does not compare the validity times of a trust point that it writes into a credential. It checks their written form. The results on Node.js 24.22.3 do not change.
 - `pqc-certificate-times.json` is new.
 
 ## Draft 01 snapshot: certificate keys of another algorithm
 
 - A certificate key of an algorithm that this component does not implement is now `UNSUPPORTED`, at each place where it was `INVALID` only for that reason, except in `verifyLegacyStatusToken` for historical v2 evidence, which keeps `INVALID`. This component implements ML-DSA-65, ML-DSA-87 and, for historical v2 evidence, P-256. It reads the algorithm from the certificate when Node.js cannot read the key.
-- In the document issuer certificate, ML-DSA-44, SLH-DSA, ML-KEM, an unknown algorithm, an unknown curve and an RSA key that cannot be read change from `INVALID` (`MDOC_ISSUER_KEY` or `MDOC_CERTIFICATE`) to `UNSUPPORTED` (`MDOC_ISSUER_KEY_UNSUPPORTED`). An intermediate or a trust anchor with such a key, or with an RSA key or another curve, changes from `INVALID` to `UNSUPPORTED` with the new code `MDOC_CERTIFICATE_KEY_UNSUPPORTED`. The status entries change from `INVALID` to `UNSUPPORTED`. When only the path of the document certificate has the key, they now return a proved `REVOKED`, and other faults of the status evidence stay `INVALID`.
+- In the document issuer certificate, ML-DSA-44, SLH-DSA, ML-KEM, an unknown algorithm, an unknown curve and an RSA key that cannot be read change from `INVALID` (`MDOC_ISSUER_KEY` or `MDOC_CERTIFICATE`) to `UNSUPPORTED` (`MDOC_ISSUER_KEY_UNSUPPORTED`). An intermediate or a trust anchor with such a key, or with an RSA key or another curve, changes from `INVALID` to `UNSUPPORTED` with the new code `MDOC_CERTIFICATE_KEY_UNSUPPORTED`. The PQ status entries change from `INVALID` to `UNSUPPORTED`. The historical status reader still requires P-256 and returns `INVALID` for other keys. When only the path of the document certificate has the key, they now return a proved `REVOKED`, and other faults of the status evidence stay `INVALID`.
 - What proves the input wrong stays `INVALID`: a malformed key of an implemented algorithm, and a signature that is named ML-DSA-65 or ML-DSA-87 under a key of another algorithm. For issuerAuth this is new for RSA, Ed25519 and other curves: with `alg` `-49` or `-50` the result changes from `UNSUPPORTED` to `INVALID` (`MDOC_ISSUER_ALGORITHM_MISMATCH`). For the keys that the item above names, the result stays `INVALID` and the reason is now `MDOC_ISSUER_ALGORITHM_MISMATCH` too.
 - The validity of the issuer certificate, the form of issuerAuth and the pinned certificate are now checked before the unsupported key. A credential that does not carry the pinned certificate is `INVALID` (`MDOC_ISSUER_PIN`) also when that certificate has an RSA key; it was `UNSUPPORTED`.
 - `issueIssuerSigned` and `prepareIssuerSigned` with an issuer certificate that has such a key change from `INVALID` (`MDOC_ISSUER_KEY` or `MDOC_CERTIFICATE`) to `UNSUPPORTED` (`MDOC_ISSUER_KEY_UNSUPPORTED`).

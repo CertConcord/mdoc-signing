@@ -7,7 +7,7 @@ import { algorithmIdentifier, certificateExtension as ext, distinguishedName, su
 import { at, certify, claims, credential, DOCUMENT_EKU, hex, ISSUER, keys, LIST_URI, names, pair, plain, set, signed, spki, STATUS_EKU,
   STATUS_ISSUER } from './pqc-refusal-fixtures.mjs';
 
-// One-time synthetic fixtures. Private keys are not stored in the vector corpus. Every signature is ML-DSA-65. A credential,
+// These fixtures use ML-DSA-65 and ML-DSA-87 signatures. This file stores no private keys. A credential,
 // a certificate or a token that names another algorithm has octets in place of its signature that no key of that algorithm made.
 const FILLER = Buffer.alloc(64, 0x5a), OTHER = -70001, OTHER_NAME = 'EXAMPLE-SUITE';
 const VALID = { overall: 'VALID' }, invalid = reason => ({ overall: 'INVALID', reason }), unsupported = reason => ({ overall: 'UNSUPPORTED', reason });

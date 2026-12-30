@@ -1,0 +1,17 @@
+[
+  {
+    "id": "pqc-certificate-key-issuer-ml-dsa-65-short",
+    "rules": ["IKREAD"],
+    "wrongReasons": ["MDOC_ISSUER_ALGORITHM_MISMATCH", "MDOC_ISSUER_KEY_UNSUPPORTED", "COSE_SIGNATURE"]
+  },
+  {
+    "id": "pqc-certificate-key-issuer-unknown",
+    "rules": ["IKEY"],
+    "wrongReasons": ["MDOC_ISSUER_ALGORITHM_MISMATCH", "COSE_SIGNATURE"]
+  },
+  {
+    "id": "pqc-certificate-key-issuer-unknown-alg-49",
+    "rules": ["IALG"],
+    "wrongReasons": ["MDOC_ISSUER_KEY", "MDOC_ISSUER_KEY_UNSUPPORTED", "COSE_SIGNATURE"]
+  }
+]

@@ -56,9 +56,11 @@ for (const entry of cases) test(entry.id, () => {
     };
     const early = beforeStatus.includes(entry.expected.reason);
     const expected = status === 'GOOD' ? entry.expected : early ? entry.expected : { overall: 'INVALID', reason: 'MDOC_STATUS_REVOKED' };
-    const documentExpected = entry.documentExpected && (status === 'GOOD' ? { overall: 'VALID' } : expected);
-    if (status === 'REVOKED') assert.deepEqual([entry.revoked, entry.documentRevoked ?? expected], [expected, expected]);
-    assert.deepEqual(outcome(() => verifySignedDocument(...document, options)), documentExpected ?? expected, status + ' document');
+    const documentField = status === 'GOOD' ? 'documentExpected' : 'documentRevoked';
+    const documentExpected = Object.hasOwn(entry, documentField) ? entry[documentField] : expected;
+    if (status === 'GOOD' && Object.hasOwn(entry, documentField)) assert.deepEqual(documentExpected, { overall: 'VALID' });
+    if (status === 'REVOKED') assert.deepEqual([entry.revoked, documentExpected], [expected, expected]);
+    assert.deepEqual(outcome(() => verifySignedDocument(...document, options)), documentExpected, status + ' document');
     assert.deepEqual(calls, expectedCalls, status + ' document callbacks');
     calls.length = 0;
     assert.deepEqual(outcome(() => verifyPresentedSignedDocument(...presentation, options)), expected, status + ' presentation');

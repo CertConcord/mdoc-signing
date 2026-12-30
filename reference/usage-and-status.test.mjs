@@ -191,6 +191,7 @@ for (const [name, verify, token, reference] of [
   const request = { ...tokenRequest, reference, evidence: token(at) };
   assert.deepEqual(verify(request, tokenOptions), good);
   assert.deepEqual(verify(request, optIn), { ...good, tokenTimes: { ...tokenTimes, nbf: at } });
+  assert.deepEqual(verify(request, { ...tokenOptions, reportTokenTimes: undefined }), good);
   for (const reportTokenTimes of [false, null, 1, 'true']) assert.deepEqual(verify(request, { ...tokenOptions, reportTokenTimes }), invalidToken);
   assert.deepEqual(verify({ ...request, evidence: undefined }, optIn), { status: 'MISSING', overall: 'INDETERMINATE' });
   assert.deepEqual(verify({ ...request, evidence: token(at + 1) }, optIn), invalidToken);

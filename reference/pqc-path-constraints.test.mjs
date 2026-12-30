@@ -168,7 +168,7 @@ test('path constraints: no signer is asked for a constraint', () => {
   }
 });
 
-// A certificate of the corpus with the public key of this run, signed again: issuance needs private keys, which no vector file holds.
+// Some synthetic fixtures carry private test keys. Sign this certificate again with the key of this run.
 const certify = (template, key, signer) => {
   const der = Buffer.from(template), spki = value => value.export({ format: 'der', type: 'spki' });
   spki(key.publicKey).copy(der, der.indexOf(spki(new X509Certificate(der).publicKey)));

@@ -61,6 +61,7 @@ const registry = new Map([
   ['build-pqc-namespace-status-order.mjs', ['pqc-namespace-status-order.json']],
   ['build-pqc-parameter-sets.mjs', ['pqc-parameter-sets.json']],
   ['build-pqc-presented-document.mjs', ['pqc-presented-document.json']],
+  ['build-pqc-presented-grant.mjs', ['pqc-presented-grant.json']],
   ['build-pqc-profile-87.mjs', ['pqc-profile-87.json']],
   ['build-pqc-refused-credentials.mjs', ['pqc-refused-credentials.json']],
   ['build-pqc-refused-proofs.mjs', ['pqc-refused-proofs.json']],
@@ -160,6 +161,7 @@ const replay = new Map([
   ['build-pqc-namespace-status-order.mjs', 'pqc-namespace-status-order.test.mjs'],
   ['build-pqc-parameter-sets.mjs', 'pqc-parameter-sets.test.mjs'],
   ['build-pqc-presented-document.mjs', 'pqc-presented-document.test.mjs'],
+  ['build-pqc-presented-grant.mjs', 'granted-element.test.mjs'],
   ['build-pqc-profile-87.mjs', 'pqc-profile-87.test.mjs'],
   ['build-pqc-refused-credentials.mjs', 'pqc-refused-credentials.test.mjs'],
   ['build-pqc-refused-proofs.mjs', 'pqc-refused-proofs.test.mjs'],
@@ -271,7 +273,8 @@ try {
           const byID = new Map(listed.map(entry => [entry.id, entry]));
           for (let index = 0; index < original.cases.length; index++) {
             const saved = original.cases[index], rebuilt = regenerated.cases[index];
-            for (const key of ['expected', 'documentExpected', 'completeExpected', 'profileID']) {
+            for (const key of ['expected', 'documentExpected', 'completeExpected', 'profileID', 'holder', 'pinned', 'inspected',
+              'inspection', 'revoked', 'documentRevoked']) {
               if (!isDeepStrictEqual(rebuilt[key], saved[key])) {
                 failures.push(`${builder}/${saved.id}: ${key} differs`);
               }

@@ -74,7 +74,7 @@ test('PQ holder preparation: the form of the check of the credential', () => {
     assert.deepEqual(failure(() => prepare({ credentialCheck })), expected);
   };
   for (const value of [...notObjects, {}, new Proxy(check, {}), new Proxy(check, traps), revoked.proxy]) refuses(value);
-  for (const name of ['docType', 'authorizeIssuer', 'resolveStatus', 'namespace', 'stateTime', 'Credential', '', Symbol('at')])
+  for (const name of ['docType', 'authorizeIssuer', 'resolveStatus', 'nameSpace', 'stateTime', 'Credential', '', Symbol('at')])
     for (const enumerable of [true, false]) refuses(unknown(check, name, enumerable));
   for (const name of ['credential', 'profileID', 'certificate', 'issuerKey', 'trustAnchorCertificate', 'at']) {
     const { [name]: _, ...rest } = check;

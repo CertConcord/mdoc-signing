@@ -263,7 +263,7 @@ test('v2 status refusals on saved evidence', () => {
 });
 
 // The saved v2 credential, changed and signed again.
-function credentialWith({ claims = {}, deviceKey, bound = true } = {}) {
+function credentialWith({ claims = {}, deviceKey, bound = true, authorizations } = {}) {
   const issued = decode(bytes(base.credential)), items = get(issued, 'nameSpaces').get(SIGNING_NAMESPACE), auth = get(issued, 'issuerAuth');
   const mso = unembed(decode(auth[2])), digests = mso.get('valueDigests').get(SIGNING_NAMESPACE);
   items.forEach((item, i) => {
@@ -273,6 +273,7 @@ function credentialWith({ claims = {}, deviceKey, bound = true } = {}) {
     digests.set(value.get('digestID'), digest('sha256', encode(items[i])));
   });
   if (deviceKey) mso.get('deviceKeyInfo').set('deviceKey', deviceKey);
+  if (authorizations) mso.get('deviceKeyInfo').set('keyAuthorizations', authorizations);
   auth[0] = encode(new Map([[1, -7], ...(bound ? [[34, [-16, digest('sha256', certificate)]]] : [])]));
   auth[1] = new Map([[33, certificate]]);
   auth[2] = encode(embedded(mso));
@@ -367,4 +368,22 @@ test('the deferred v2 mode stops when the status signer is not authorized', () =
       certificate: bytes(base.certificate), issuerKey: new X509Certificate(bytes(base.certificate)).publicKey, historicalS2: 'DEFERRED_V2',
       statusEvidence: base.statusEvidence, authorizeStatusIssuer: () => ({ overall }) })),
     { overall, reason: 'MDOC_STATUS_ISSUER_AUTHORIZATION' });
+});
+
+// ES256 signs here only so that the selection of an MSO grant can be tested on the v2 entries that read ES256,
+// which check the issuer signature before the grant. Three credentials are signed: the selected grant, no grant and
+// a grant of another element. Every other form of a grant is tested with ML-DSA in granted-element.test.mjs.
+test('v2 issuer facts: the selected grant of a data element', () => {
+  const grantedElement = { namespace: 'org.example.device', elementIdentifier: 'distance' };
+  const granting = elementIdentifier => credentialWith({ authorizations:
+    new Map([['dataElements', new Map([[grantedElement.namespace, [elementIdentifier]]])]]) });
+  const selected = granting('distance'), other = granting('speed'), plain = credentialWith();
+  const extension = { code: 'MDOC_MSO_EXTENSION_UNSUPPORTED', overall: 'UNSUPPORTED' };
+  const options = { ...pinned, at: stateTime, classicalDeadlines: { 'ecdsa-p256': stateTime + 1 } };
+  for (const read of [inspectIssuerSigned, verifyIssuerSigned, verifyIssuerSignedDeferred]) {
+    assert.equal(read(selected, { ...options, grantedElement }).elementGranted, true, read.name);
+    assert.equal(read(plain, { ...options, grantedElement }).elementGranted, false, read.name);
+    assert.throws(() => read(other, { ...options, grantedElement }), extension, read.name);
+    assert.throws(() => read(selected, options), extension, read.name);
+  }
 });

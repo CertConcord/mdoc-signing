@@ -133,7 +133,7 @@ test('PQ certified keys: the form of the input', () => {
   const check = checkOf(flows['v3-document']), refuses = (value, expected = option) => assert.deepEqual(read(value).result, expected);
   const trap = () => assert.fail('no trap runs'), traps = Object.fromEntries(['ownKeys', 'get', 'has', 'getPrototypeOf', 'getOwnPropertyDescriptor'].map(name => [name, trap]));
   for (const value of [undefined, null, true, 0, 'fixture', () => {}, [], {}, new Proxy(check, {}), new Proxy(check, traps)]) refuses(value);
-  for (const name of ['namespace', 'stateTime', 'authorizeIssuer', 'publicKey', 'Credential', '', Symbol('at')]) for (const enumerable of [true, false])
+  for (const name of ['nameSpace', 'stateTime', 'authorizeIssuer', 'publicKey', 'Credential', '', Symbol('at')]) for (const enumerable of [true, false])
     refuses(Object.defineProperty({ ...check }, name, { enumerable, get: () => assert.fail('the value is not read') }));
   for (const name of ['credential', 'profileID', 'certificate', 'issuerKey', 'trustAnchorCertificate', 'at']) refuses({ ...check, [name]: undefined });
   for (const credential of [null, 'fixture', new Uint8Array(check.credential), decode(check.credential)]) refuses({ ...check, credential });

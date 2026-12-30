@@ -10,7 +10,8 @@ The command fails for a disagreement, for a case without a result and for any di
 scope.json. Then it changes one byte in each of seven files, one saved result at a time and two rules
 of the reader, and fails unless each change gives a disagreement. One of the two rules makes a refusal
 too weak. A changed result is that of another fault, or has another overall result. It also puts two faults
-into one credential, and fails unless the reader finds both.
+into one credential, and fails unless the reader finds both. The issuer key tests check the rule
+for each key and reject a saved reason from another check.
 It writes no file.
 """
 import base64
@@ -23,6 +24,7 @@ import sys
 
 sys.dont_write_bytecode = True  # the import below must not leave a cache in the checkout
 import reader as standard_reader  # noqa: E402
+import reason_boundaries  # noqa: E402
 
 FILES = {}  # the vector files by name, filled by main
 V3 = 'MDOC-SIGNING-PERSON-PQ-v3'
@@ -30,13 +32,15 @@ V3 = 'MDOC-SIGNING-PERSON-PQ-v3'
 # The rules of the reader that a saved reason code can stand for.
 REASONS = {
     'COSE_SIGNATURE': {'ISIG'},
+    'COSE_ALGORITHM_UNSUPPORTED': {'IUALG'},
     'MDOC_ISSUER_ALGORITHM_MISMATCH': {'IALG'},
-    'MDOC_PQC_AUTHENTICATION_REQUIRED': {'IALG', 'DPRO'},
+    'MDOC_PQC_AUTHENTICATION_REQUIRED': {'IPRO', 'DPRO'},
     'MDOC_PQC_DOCUMENT_KEY_REQUIRED': {'CKEY'},
+    'MDOC_CERTIFICATE': {'IKREAD'},
     'MDOC_CERTIFICATE_CHAIN': {'ICERT'},
     'MDOC_DOCUMENT_COSE': {'SCOSE'},
     'CBOR_TAG': {'CBOR'},
-    'MDOC_DOCUMENT_ALGORITHM': {'SALG'},
+    'MDOC_DOCUMENT_ALGORITHM': {'SUALG'},
     'MDOC_DOCUMENT_ALGORITHM_MISMATCH': {'SALG'},
     'MDOC_DOCUMENT_SIGNATURE': {'SSIG'},
     'MDOC_DOCUMENT_PROTECTED_HEADERS': {'SHDR'},
@@ -82,7 +86,6 @@ REASONS = {
     'MDOC_INCOMPLETE_ISSUANCE': {'FULL'},
     'MDOC_ISSUER_AUTH': {'ICOSE'},
     'MDOC_ISSUER_ITEM_EXTENSION_UNSUPPORTED': {'IEXT'},
-    'MDOC_ISSUER_KEY': {'IALG'},
     'MDOC_ISSUER_KEY_UNSUPPORTED': {'IKEY'},
     'MDOC_ISSUER_PIN': {'IPIN'},
     'MDOC_ITEM': {'ITEM'},
@@ -93,7 +96,7 @@ REASONS = {
 }
 # The reasons above that a saved result has with UNSUPPORTED. Every other one has INVALID.
 UNSUPPORTED = {
-    'COSE_CRITICAL_UNSUPPORTED', 'MDOC_CERTIFICATE_THUMBPRINT_UNSUPPORTED', 'MDOC_DEVICE_KEY_UNSUPPORTED',
+    'COSE_ALGORITHM_UNSUPPORTED', 'COSE_CRITICAL_UNSUPPORTED', 'MDOC_CERTIFICATE_THUMBPRINT_UNSUPPORTED', 'MDOC_DEVICE_KEY_UNSUPPORTED',
     'MDOC_DEVICE_NAMESPACES_UNSUPPORTED', 'MDOC_DIGEST_UNSUPPORTED', 'MDOC_DOCUMENT_ALGORITHM',
     'MDOC_ISSUER_ITEM_EXTENSION_UNSUPPORTED', 'MDOC_ISSUER_KEY_UNSUPPORTED', 'MDOC_MSO_EXTENSION_UNSUPPORTED',
     'MDOC_VERSION_UNSUPPORTED',
@@ -104,7 +107,7 @@ OUTSIDE = {
     'MDOC_MSO_STATUS_UNSUPPORTED', 'MDOC_PQC_STATUS_REQUIRED', 'MDOC_STATUS_INVALID',
     'MDOC_STATUS_MISSING', 'MDOC_STATUS_REFERENCE', 'MDOC_STATUS_RESULT', 'MDOC_STATUS_REVOKED',
     'MDOC_STATUS_UNAVAILABLE',
-    'DOCUMENT_INDEPENDENT_PQ_KEY', 'MDOC_CERTIFICATE', 'MDOC_CERTIFICATE_ENCODING',
+    'DOCUMENT_INDEPENDENT_PQ_KEY', 'MDOC_CERTIFICATE_ENCODING',
     'MDOC_CERTIFICATE_KEY_UNSUPPORTED', 'MDOC_CERTIFICATE_CRITICAL_EXTENSION_UNSUPPORTED',
     'MDOC_CERTIFICATE_VALIDITY', 'MDOC_EXPIRED', 'MDOC_IDENTIFIER', 'MDOC_IDENTIFIER_REUSED',
     'MDOC_HOLDER_PROFILE', 'MDOC_HOLDER_PROFILE_UNSUPPORTED',
@@ -140,6 +143,18 @@ OUTSIDE_CASES = {
     'pqc-document-preparation-v3-issuer-key-other',
 }
 
+# The reader checks only the leaf. The remaining certificate errors are above it.
+OUTSIDE_INTERMEDIATE_CERTIFICATES = {
+    'pqc-comparison-side-broken-intermediate',
+    'pqc-certificate-key-intermediate-ml-dsa-65-short',
+}
+
+ISSUER_RULES_BEFORE_ES256 = {
+    'IKREAD', 'IKENC', 'IATY', 'IALG', 'IUALG', 'IKEY', 'ICRIT', 'ICAP',
+    'ICERT', 'IPLC', 'IPIN', 'BIND', 'IHASH', 'IHALG',
+}
+DOCUMENT_RULES_FROM_ES256 = {'SSIG', 'SHDR', 'SDIG'}
+
 
 def load(name):
     return FILES[name]
@@ -147,7 +162,7 @@ def load(name):
 
 def read_files(directory, superseded):
     """The files that this comparison names, with the "now" members of superseded.json in their cases."""
-    for name in FIRST + SECOND:
+    for name in FIRST + SECOND + ['document-classification', 'historical-v2-deferred-s2']:
         FILES[name] = json.loads((directory / f'{name}.json').read_text(encoding='utf-8'))
     for entry in json.loads(superseded.read_text(encoding='utf-8'))['entries']:
         name = pathlib.PurePosixPath(entry['file']).stem
@@ -270,7 +285,7 @@ def run_document(reader, data, signature):
 # reader has nothing that could judge the entry.
 
 FIRST = ['pqc-base', 'pqc-document-hash-envelope', 'pqc-holder-approval', 'pqc-profile-87',
-         'pqc-document-headers', 'pqc-openid4vp-session']
+         'pqc-document-headers', 'pqc-openid4vp-session', 'pqc-presented-grant']
 SECOND = ['cbor-boundaries', 'cbor-encode-map-keys', 'cbor-text', 'holder-prepare-snapshot',
           'pqc-check-order', 'pqc-closed-forms', 'pqc-comparison-sides',
           'pqc-credential-boundaries', 'pqc-credential-conditions',
@@ -646,6 +661,20 @@ def run_second(reader):
                 yield name, case, 'order', expected, None
 
 
+def presentation_grants(reader):
+    data = load('pqc-presented-grant')
+    for case in data['cases']:
+        item = {**data['base'], **data['profiles'][str(case['suite'])], **case}
+        report = reader.read_all(credential=h(item['credential']), certificate=h(item['certificate']),
+                                 profile=item['profileID'], signature=h(item['signature']),
+                                 document=h(item['document']), device_signed=h(item['deviceSigned']),
+                                 transcript=h(item['sessionTranscript']), selected_element=item.get('grantedElement'))
+        if 'elementGranted' in case['expected']:
+            report.check(report.facts.get('element_granted') is case['expected']['elementGranted'],
+                         'ANSWER', 'elementGranted')
+        yield 'pqc-presented-grant', case['id'], 'presentation', case['expected'], report.failed
+
+
 def run_all(reader):
     """Yields (file, case, entry, expected, failed rules without repeats, in order)."""
     def run(args):
@@ -654,6 +683,7 @@ def run_all(reader):
         return reader.read_all(**args).failed
 
     def lines():
+        yield from presentation_grants(reader)
         for file, calls in (('pqc-base', base_calls), ('pqc-document-hash-envelope', envelope_calls),
                             ('pqc-holder-approval', approval_calls), ('pqc-profile-87', profile_calls)):
             for case, entry, expected, args in calls():
@@ -684,15 +714,24 @@ def judge(case, expected, failed):
     reason = expected.get('reason')
     if failed is None:
         return 'outside'
+    failed = set(failed)
     if reason is None:
         accepted = expected.get('overall') == 'VALID' or expected == {'outcome': 'RETURNED'}
+        if accepted and failed in ({'ICLASS'}, {'SCLASS'}):
+            return 'outside'
         return 'DISAGREE' if failed or not accepted else 'agree'
+    if (case in OUTSIDE_INTERMEDIATE_CERTIFICATES and
+            expected == {'overall': 'INVALID', 'reason': 'MDOC_CERTIFICATE'}):
+        return 'outside'
     if case in OUTSIDE_CASES:
         return 'outside'
-    if reason in REASONS:
-        if expected.get('overall') != overall_of(reason):
-            return 'DISAGREE'
-        return 'agree' if REASONS[reason] & set(failed) else 'DISAGREE'
+    matching = REASONS.get(reason, set())
+    if matching & failed:
+        return 'agree' if expected.get('overall') == overall_of(reason) else 'DISAGREE'
+    if 'ICLASS' in failed:
+        return 'DISAGREE' if matching and matching <= ISSUER_RULES_BEFORE_ES256 else 'outside'
+    if 'SCLASS' in failed:
+        return 'outside' if not matching or matching & DOCUMENT_RULES_FROM_ES256 else 'DISAGREE'
     return 'outside' if reason in OUTSIDE else 'DISAGREE'
 
 
@@ -739,6 +778,8 @@ CHANGES = [
 ]
 # One case with one fault, and the reason of another fault that a rule of the same map or header has.
 OTHER_REASONS = [
+    ('pqc-comparison-sides', 'pqc-comparison-side-broken-intermediate', 'COSE_SIGNATURE'),
+    ('pqc-certificate-keys', 'pqc-certificate-key-intermediate-ml-dsa-65-short', 'COSE_SIGNATURE'),
     ('pqc-check-order', 'pqc-check-order-version-only', 'MDOC_FIELDS'),
     ('pqc-check-order', 'pqc-check-order-item-extension-only', 'MDOC_FIELDS'),
     ('pqc-closed-forms', 'pqc-closed-form-pinned-leaf-other', 'MDOC_CERTIFICATE_BINDING_REQUIRED'),
@@ -834,6 +875,78 @@ def two_faults(reader):
            failed(empty_namespace, **signed))
 
 
+def issuer_key_reason_errors(reader):
+    tests = json.loads(pathlib.Path(__file__).with_name('issuer-key-reasons.json').read_text(encoding='utf-8'))
+    data = load('pqc-certificate-keys')
+    cases = {entry['id']: entry for entry in data['cases']}
+    for test in tests:
+        case = test['id']
+        (_, _, _, failed), = credentials(reader, {**data, 'cases': [cases[case]]})
+        if failed != test['rules']:
+            yield f'{case}: expected rules {test["rules"]}, found {failed}'
+        for reason in test['wrongReasons']:
+            if judge(case, {'overall': overall_of(reason), 'reason': reason}, failed) != 'DISAGREE':
+                yield f'{case}: the saved result {reason}'
+
+
+def der(tag, content, width=0):
+    """One DER field. `width` forces a long length form of that many octets."""
+    size = len(content)
+    if not width and size >= 128:
+        width = (size.bit_length() + 7) // 8
+    return bytes([tag]) + (bytes([128 + width]) + size.to_bytes(width, 'big') if width else bytes([size])) + content
+
+
+def issuer_key_boundary_errors(reader):
+    """The walk to the subject key algorithm on small certificates that carry nothing else."""
+    oid = lambda value: der(6, bytes.fromhex(value))
+    unknown, ec, p256, p384 = '2a0304', '2a8648ce3d0201', '2a8648ce3d030107', '2b81040022'
+
+    def certificate(algorithm, version=b'', serial=None, outer_tag=0x30, extra=b''):
+        fields = [serial or der(2, b'\x01')] + [der(0x30, b'')] * 4
+        return der(outer_tag, der(0x30, version + b''.join(fields) + der(0x30, algorithm)) + extra)
+
+    plain = der(0x30, oid(unknown))
+    accepted = {
+        'unknown algorithm': certificate(plain),
+        'with a version': certificate(plain, version=der(0xa0, der(2, b'\x02'))),
+        'long length of 128': certificate(plain, serial=der(2, bytes(128))),
+        'four length octets in a skipped field': certificate(plain, serial=der(2, b'\x01', 4)),
+        'another curve': certificate(der(0x30, oid(ec) + oid(p384))),
+        # 2 + 1 octets of the serial, 8 of the four empty fields and 9 of the key leave 105 octets of padding.
+        'a tagged field of 128 octets': certificate(plain, serial=der(2, bytes(128 - 8 - len(der(0x30, plain)) - 2))),
+    }
+    refused = {
+        'truncated header': b'\x30',
+        'another outer tag': certificate(plain, outer_tag=0x31),
+        'no length octet': b'\x30\x80',
+        'indefinite length in a skipped field': certificate(plain, serial=b'\x02\x80'),
+        'five length octets': certificate(plain, serial=der(2, b'\x01', 5)),
+        'length octets past the end': b'\x30\x82\x01',
+        'short value in the long form': certificate(der(0x30, oid(unknown), 1)),
+        'field past the end': certificate(plain)[:-1],
+        'field past subjectPublicKeyInfo but within TBS': der(0x30, der(0x30,
+            der(2, b'\x01') + der(0x30, b'') * 4 + der(0x30, plain + b'\x03\x02\x00') + b'\x00')),
+        'empty algorithm identifier': certificate(der(0x30, der(6, b''))),
+        'ML-DSA-65': certificate(der(0x30, oid('608648016503040312'))),
+        'ML-DSA-87': certificate(der(0x30, oid('608648016503040313'))),
+        'P-256': certificate(der(0x30, oid(ec) + oid(p256))),
+        'octets after the curve': certificate(der(0x30, oid(ec) + oid(p384) + der(5, b''))),
+    }
+    assert accepted['a tagged field of 128 octets'][3:6] == b'\x30\x81\x80'
+    long_body = der(0x30, der(0x30, der(2, b'\x01') + der(0x30, b'') * 4 + der(0x30, plain)) + bytes(128))
+    refused['length with a leading zero'] = b'\x30\x82\x00' + long_body[2:]
+    for name, data in [*accepted.items(), *refused.items()]:
+        try:
+            found = reader.unimplemented_issuer_key(None, data)
+        except reader.Bad:
+            found = False
+        except IndexError:
+            found = 'IndexError'
+        if found is not (name in accepted):
+            yield f'issuer key walk, {name}: {found}'
+
+
 def self_test(reader):
     """The changes that give no disagreement in their file."""
     missed = []
@@ -852,6 +965,33 @@ def self_test(reader):
     for name, expected, failed in two_faults(reader):
         if set(failed) != expected:
             missed.append(f'pqc-issuer-item-missing-random: {name}, failed rules {failed}')
+    missed.extend(issuer_key_reason_errors(reader))
+    missed.extend(issuer_key_boundary_errors(reader))
+    for name, expected, failed, rules, verdict in reason_boundaries.classical_cases(reader, load):
+        if set(failed) != rules or judge(name, expected, failed) != verdict:
+            missed.append(f'{name}: expected {rules} and {verdict}, got {failed} and {judge(name, expected, failed)}')
+    for name, failed, reason, rules in reason_boundaries.cases(reader, load, der):
+        if set(failed) != set(rules):
+            missed.append(f'{name}: expected {rules}, failed rules {failed}')
+        expected = {'overall': overall_of(reason), 'reason': reason} if reason else VALID
+        outside = reason in OUTSIDE or rules in (('ICLASS',), ('SCLASS',))
+        actual = judge(name, expected, failed)
+        if actual != ('outside' if outside else 'agree'):
+            missed.append(f'{name}: saved {expected}, got {actual}, failed rules {failed}')
+        for wrong, matching in REASONS.items():
+            if wrong != reason and not matching.intersection(rules):
+                verdict = reason_boundaries.alternate_verdict(rules, wrong)
+                if judge(name, {'overall': overall_of(wrong), 'reason': wrong}, failed) != verdict:
+                    missed.append(f'{name}: the saved result {wrong} with failed rules {failed}')
+    for case in OUTSIDE_INTERMEDIATE_CERTIFICATES:
+        wrong = {'overall': 'UNSUPPORTED', 'reason': 'MDOC_CERTIFICATE'}
+        if judge(case, wrong, []) != 'DISAGREE':
+            missed.append(f'{case}: certificate reason with the wrong overall result')
+    for rule in ('ICLASS', 'SCLASS'):
+        if judge(rule, VALID, [rule, 'CBOR']) != 'DISAGREE':
+            missed.append(f'{rule}: an independently malformed input')
+        if judge(rule, {'overall': 'INVALID'}, [rule]) != 'DISAGREE':
+            missed.append(f'{rule}: a saved invalid result without a reason')
     with changed_member(reader, 'CONTENT_TYPE', 'application/other'):
         if not verdicts(reader)[2]:
             missed.append('reader: another content type in the document header')

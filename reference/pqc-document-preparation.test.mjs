@@ -81,7 +81,7 @@ test('PQ document preparation: the form of the check is judged before every othe
   revoked.revoke();
   const traps = Object.fromEntries(['ownKeys', 'get', 'has', 'getPrototypeOf', 'getOwnPropertyDescriptor'].map(name => [name, trap]));
   for (const value of [null, true, 0, 'fixture', 1n, Symbol('fixture'), () => {}, [], {}, new Proxy(check, {}), new Proxy(check, traps), revoked.proxy]) refuses(value);
-  for (const name of ['authorizeIssuer', 'resolveStatus', 'namespace', 'documentKeyMode', 'stateTime', 'knowledgeTime', 'profileId', '', Symbol('at')])
+  for (const name of ['authorizeIssuer', 'resolveStatus', 'nameSpace', 'documentKeyMode', 'stateTime', 'knowledgeTime', 'profileId', '', Symbol('at')])
     for (const enumerable of [true, false]) refuses(Object.defineProperty({ ...check }, name, { enumerable, get: () => assert.fail('the value is not read') }));
   for (const name of ['profileID', 'certificate', 'issuerKey', 'trustAnchorCertificate', 'at']) {
     const { [name]: _, ...rest } = check;

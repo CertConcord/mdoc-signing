@@ -16,7 +16,11 @@ const { at } = base, bytes = value => Buffer.from(value, 'hex'), certificate = n
 // A caller has no key object for a key that the runtime cannot read.
 const issuerKey = der => { try { return new X509Certificate(der).publicKey; } catch { return undefined; } };
 const outcome = run => {
-  try { run(); return { overall: 'VALID' }; } catch (error) {
+  try {
+    // A refusal is thrown. A normal return that is not VALID matches no expected refusal.
+    const { overall = 'VALID' } = run() ?? {};
+    return { overall: overall === 'VALID' ? overall : `RETURNED_${overall}` };
+  } catch (error) {
     const failure = validationFailure(error);
     assert(failure, error);
     return { overall: failure.overall, reason: failure.reason };
@@ -177,9 +181,14 @@ test('PQ certificate key: the form of a trust anchor with an unknown key is read
 test('PQ certificate key: under an unknown status signer the document certificate is checked at stateTime only', () => {
   const entry = find('status-anchor-unknown-jwt'), { evidence } = find('status-signer-unknown-jwt');
   const { reference, stateTime, knowledgeTime, ...request } = entry.request, external = certificatesOf(entry.external);
-  const run = (documentEnd, signerEnd) => verifyPqStatusToken({ statusAlgorithm: 'ML-DSA-65', ...certificatesOf(request), stateTime, knowledgeTime, reference, evidence,
+  const run = (documentEnd, signerEnd) => {
+    let calls = 0;
+    const result = verifyPqStatusToken({ statusAlgorithm: 'ML-DSA-65', ...certificatesOf(request), stateTime, knowledgeTime, reference, evidence,
     certificate: withFields(certificate(request.certificate), ending(documentEnd)) }, { selectedURI: reference.uri, externalStatusIssuer: {
-    ...external, certificate: withFields(unknownKey(external.certificate), ending(signerEnd)), authorize: () => assert.fail('authorize') } }).status;
+    ...external, certificate: withFields(unknownKey(external.certificate), ending(signerEnd)), authorize: () => { calls++; return true; } } });
+    assert.equal(calls, 0);
+    return result.status;
+  };
   const later = knowledgeTime + 60;
   assert(stateTime + 1 < knowledgeTime);
   assert.equal(run(later, later), 'UNSUPPORTED');
@@ -191,9 +200,14 @@ test('PQ certificate key: under an unknown status signer the document certificat
 test('PQ certificate key: an unknown status signer needs a trust point that is valid at knowledgeTime', () => {
   const entry = find('status-trust-point-unknown-cwt'), evidence = bytes(find('status-signer-unknown-cwt').evidence);
   const { reference, knowledgeTime, stateTime, ...request } = entry.request, external = certificatesOf(entry.external);
-  const run = end => verifyPqStatusCwt({ statusAlgorithm: 'ML-DSA-65', ...certificatesOf(request), knowledgeTime, stateTime, evidence,
+  const run = end => {
+    let calls = 0;
+    const result = verifyPqStatusCwt({ statusAlgorithm: 'ML-DSA-65', ...certificatesOf(request), knowledgeTime, stateTime, evidence,
     reference: { ...reference, certificate: withFields(certificate(reference.certificate), ending(end)) } }, { selectedURI: reference.uri,
-    externalStatusIssuer: { ...external, certificate: unknownKey(external.certificate), authorize: () => assert.fail('authorize') } }).status;
+    externalStatusIssuer: { ...external, certificate: unknownKey(external.certificate), authorize: () => { calls++; return true; } } });
+    assert.equal(calls, 0);
+    return result.status;
+  };
   assert.equal(run(knowledgeTime + 1), 'UNSUPPORTED');
   assert.equal(run(knowledgeTime), 'INVALID');
 });

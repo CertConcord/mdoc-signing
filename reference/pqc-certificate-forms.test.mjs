@@ -11,7 +11,11 @@ const { base: { at }, certificates, cases } = JSON.parse(readFileSync(new URL('.
 const bytes = value => Buffer.from(value, 'hex'), certificate = name => bytes(certificates[name]);
 const find = id => cases.find(entry => entry.id === 'pqc-certificate-form-' + id);
 const outcome = run => {
-  try { run(); return { overall: 'VALID' }; } catch (error) {
+  try {
+    // A refusal is thrown. A normal return that is not VALID matches no expected refusal.
+    const { overall = 'VALID' } = run() ?? {};
+    return { overall: overall === 'VALID' ? overall : `RETURNED_${overall}` };
+  } catch (error) {
     const failure = validationFailure(error);
     assert(failure, error);
     return { ...failure };

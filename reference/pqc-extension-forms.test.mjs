@@ -112,7 +112,7 @@ test('extension forms: issuance accepts only well-formed values', () => {
 test('extension forms: issuance with a private key signs no credential for a malformed value', () => {
   const [issuer, holder] = [1, 2].map(() => generateKeyPairSync('ml-dsa-65')), spki = key => key.export({ format: 'der', type: 'spki' });
   for (const { extension, form, wellFormed, certificate } of values) {
-    // The certificate of the corpus with the public key of this run, signed again: no vector file holds a private key.
+    // Some synthetic fixtures carry private test keys. Sign this certificate again with the key of this run.
     const der = bytes(certificate);
     spki(issuer.publicKey).copy(der, der.indexOf(spki(new X509Certificate(der).publicKey)));
     sign(null, der.subarray(4, 8 + der.readUInt16BE(6)), issuer.privateKey).copy(der, der.length - 3309);
